@@ -3,3 +3,4 @@ pandas==2.2.3
 plotly==5.24.1
 numpy==2.2.2
 streamlit-plotly-events2==0.0.7
+XlsxWriter==3.3.4

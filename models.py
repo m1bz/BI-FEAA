@@ -3,6 +3,7 @@
 The source dataset is relational SQLite rather than an ORM-backed web service,
 so this module defines the analytical SQL views and the shared query interface.
 """
+
 from pathlib import Path
 import sqlite3
 
@@ -17,6 +18,9 @@ SELECT b.id booking_id, date(b.pickup_date) pickup_date,
        CAST(strftime('%Y', b.pickup_date) AS INTEGER) year,
        strftime('%Y-%m', b.pickup_date) month, c.name category,
        mo.name model, mf.name manufacturer, b.customer_id,
+       b.pickup_location_id, b.dropoff_location_id,
+       lp.city pickup_city, lp.state pickup_state, lp.name pickup_branch,
+       ld.city dropoff_city, ld.state dropoff_state, ld.name dropoff_branch,
        CAST((julianday(date(b.pickup_date)) - julianday(cu.birth_date)) / 365.2425 AS INTEGER) age_at_pickup,
        CASE
          WHEN CAST((julianday(date(b.pickup_date))-julianday(cu.birth_date))/365.2425 AS INTEGER) BETWEEN 18 AND 29 THEN '18-29'
@@ -33,6 +37,8 @@ JOIN models mo ON mo.id=v.model_id JOIN manufacturers mf ON mf.id=mo.manufacture
 JOIN categories c ON c.id=mo.category_id
 JOIN rates r ON r.category_id=c.id JOIN discounts d ON d.id=b.discount_id
 JOIN customers cu ON cu.id=b.customer_id JOIN memberships mem ON mem.id=cu.membership_id
+JOIN locations lp ON lp.id=b.pickup_location_id
+JOIN locations ld ON ld.id=b.dropoff_location_id
 LEFT JOIN (SELECT booking_id, SUM(amount) amount FROM payments GROUP BY booking_id) p ON p.booking_id=b.id;
 """
 COST_VIEW = """
@@ -42,19 +48,49 @@ SELECT m.cost, c.name category, CAST(strftime('%Y',m.start_date) AS INTEGER) yea
 FROM maintenances m JOIN vehicles v ON v.id=m.vehicle_id
 JOIN models mo ON mo.id=v.model_id JOIN categories c ON c.id=mo.category_id
 """
+REQUIRED_BOOKING_COLUMNS = {
+    "pickup_location_id",
+    "dropoff_location_id",
+    "pickup_city",
+    "pickup_state",
+    "pickup_branch",
+    "dropoff_city",
+    "dropoff_state",
+    "dropoff_branch",
+}
 
 
 def ensure_views():
-    """Refresh the derived booking and cost views used by dashboard queries."""
+    """Create or refresh analytical views only when they are missing or outdated."""
     if not DB_PATH.exists():
-        raise FileNotFoundError(f"Database missing: {DB_PATH}. Build it with: python build_db.py")
+        raise FileNotFoundError(
+            f"Database missing: {DB_PATH}. Build it with: python build_db.py"
+        )
     with sqlite3.connect(DB_PATH) as con:
-        con.executescript("DROP VIEW IF EXISTS v_booking; DROP VIEW IF EXISTS v_costs;")
-        con.executescript(BOOKING_VIEW + COST_VIEW)
+        booking_exists = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='view' AND name='v_booking'"
+        ).fetchone()
+        costs_exist = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='view' AND name='v_costs'"
+        ).fetchone()
+        booking_columns = (
+            {row[1] for row in con.execute("PRAGMA table_info(v_booking)")}
+            if booking_exists
+            else set()
+        )
+        if (
+            not booking_exists
+            or not costs_exist
+            or not REQUIRED_BOOKING_COLUMNS.issubset(booking_columns)
+        ):
+            con.executescript(
+                "DROP VIEW IF EXISTS v_booking; DROP VIEW IF EXISTS v_costs;"
+            )
+            con.executescript(BOOKING_VIEW + COST_VIEW)
 
 
 @st.cache_data(show_spinner=False)
-def query(sql, params=()):
+def query(sql, params=(), version=None):
     ensure_views()
     with sqlite3.connect(DB_PATH) as con:
         return pd.read_sql_query(sql, con, params=params)
@@ -67,7 +103,13 @@ def years():
 
 def where_clause(filters):
     """Build filters only from this explicit SQL column whitelist."""
-    whitelist = {"year": "year", "category": "category", "model": "model", "age_band": "age_band", "membership_tier": "membership_tier"}
+    whitelist = {
+        "year": "year",
+        "category": "category",
+        "model": "model",
+        "age_band": "age_band",
+        "membership_tier": "membership_tier",
+    }
     clauses, params = [], []
     for key, value in filters.items():
         if value in (None, "All", "") or key not in whitelist:

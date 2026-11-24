@@ -1,0 +1,12 @@
+section[data-testid="stSidebar"] { width: 250px !important; min-width: 250px !important; }
+    div[data-testid="stRadio"] { width: 100%; }
+    div[data-testid="stRadio"] div[role="radiogroup"] { gap: 0; width: 100%; }
+    div[data-testid="stRadio"] div[role="radiogroup"] label {
+        display: flex; justify-content: center; text-align: center; width: 100%;
+        box-sizing: border-box; border: 0 !important; border-radius: 0.4rem;
+        padding: 0.48rem 0.35rem; background: transparent;
+    }
+    div[data-testid="stRadio"] div[role="radiogroup"] label > div:first-child { display: none; }
+    div[data-testid="stRadio"] div[role="radiogroup"] label > div:last-child { width: 100%; text-align: center; }
+    div[data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) { background: #b23a48; color: white; }
+    div[data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) * { color: white; }
