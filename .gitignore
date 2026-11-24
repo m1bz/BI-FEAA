@@ -1,5 +1,22 @@
+# Python environments
 .venv/
+venv/
+env/
+
+# Python bytecode and caches
 __pycache__/
 *.py[cod]
+
+# Local Streamlit secrets
 .streamlit/secrets.toml
+
+# SQLite runtime files (the checked-in data/carrental.db is required by the app)
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Logs, editor settings, and OS metadata
+*.log
+.vscode/
+.idea/
 .DS_Store

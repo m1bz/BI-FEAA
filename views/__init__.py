@@ -1,1 +1,1 @@
-"""Streamlit dashboard views."""
+"""Streamlit page renderers for the dashboard."""

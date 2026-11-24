@@ -1,19 +1,54 @@
 # Car Rental Decision Support
 
-A small Streamlit app for exploring the supplied 100k car-rental sample database. It uses Python, SQLite, pandas, NumPy, and Plotly.
+A small Streamlit app for exploring the supplied 100k car-rental sample database. It uses Python, SQLite, pandas, NumPy, and Plotly, plus a Plotly click-event component for chart drill-down.
 
 For a Romanian explanation of the data flow, dashboard pages, calculations, and generated demographics, see [EXPLICATII.md](EXPLICATII.md).
 
-## Project files
+## Codebase guide
 
-- `app.py` — the five dashboard pages and their controls.
-- `db.py` — shared SQLite access and booking/cost views.
-- `build_db.py` — builds `data/carrental.db` from the included PostgreSQL SQL dump.
-- `generate_demographics.py` — creates reproducible, synthetic customer demographics after the app database exists.
-- `views/` — view package directory.
-- `requirements.txt` — pinned Python dependencies.
-- `data/car-rental-sample-database-100k-v2-postgres.sql` — source data needed to rebuild the database.
-- `data/carrental.db` — ready-to-use SQLite database. It is included so the app can start immediately after cloning.
+This is a **Streamlit application**, not a Django or REST project. It has no HTTP endpoints, so `urls.py` is a page registry for the sidebar and `serializers.py` shapes pandas tables for display. The familiar names separate responsibilities without adding an unused web framework.
+
+### How the app runs
+
+1. `manage.py` starts Streamlit with the same Python interpreter used to run the launcher. It points Streamlit at this project's `app.py` and forwards extra command-line options.
+2. `app.py` sets the page layout, checks that the SQLite database is available, prepares the shared sidebar, and reads the selected page and revenue basis.
+3. `urls.py` maps the selected sidebar label to the matching function in `views/`.
+4. The page renderer requests data through `models.py`. That module creates the shared SQL analysis views and runs parameterized, cached SQL queries against SQLite.
+5. The page may pass query results through `serializers.py` to calculate the columns shown in its table. It then renders tables, charts, controls, and insights with Streamlit.
+
+In short: **`manage.py` → `app.py` → `urls.py` → `views/` → `models.py` → SQLite**, with `serializers.py` shaping selected query results for display.
+
+### Files and folders
+
+| Path | Purpose |
+| --- | --- |
+| `manage.py` | Starts the Streamlit server. Run `python manage.py`; it also accepts `python manage.py runserver` and passes additional options to Streamlit. |
+| `app.py` | App entry point. Sets the page layout, handles missing-database errors, renders shared navigation and revenue-basis controls, then dispatches the selected page. |
+| `urls.py` | Associates each sidebar page name with its renderer. This is Streamlit navigation configuration, not a set of browser URL routes. |
+| `models.py` | SQLite data layer. Defines the database path and SQL for `v_booking` (booking, customer, vehicle, and revenue fields) and `v_costs` (maintenance costs by category and date); also provides cached query helpers and a filter-column whitelist. |
+| `db.py` | Compatibility layer that re-exports the data access names from `models.py` for older scripts or notebooks using `import db`. New app code imports from `models.py`. |
+| `serializers.py` | Turns raw pandas query results into profitability, forecast, and price-scenario tables. It contains calculations for profit/margin, forecast intervals, and scenario deltas. |
+| `views/__init__.py` | Marks `views` as a Python package. |
+| `views/common.py` | Shared Streamlit helpers for tables, captions, sidebar lists, and chart-selection callbacks used for drill-down. |
+| `views/rental_mix.py` | Shows booking counts and shares by category, supports year filtering, and drills from categories into models via chart or sidebar selection. |
+| `views/profitability.py` | Compares revenue, maintenance cost, profit, and margin by category and selected year. |
+| `views/customer_profile.py` | Groups bookings by age, membership, or generated demographics; lets users inspect a group’s categories and models. |
+| `views/revenue_forecast.py` | Builds the monthly history and forecast using the selected horizon and Seasonal, Linear trend, or Average growth method. |
+| `views/price_impact.py` | Applies the chosen price change and elasticity assumption to the 2025 revenue baseline. |
+| `build_db.py` | Converts the included PostgreSQL dump into SQLite, creates useful indexes, and checks expected row counts and date range. Rebuilding replaces the existing database. |
+| `generate_demographics.py` | Generates reproducible synthetic income, education, and marital-status data, creates the customer profile view, and validates the generated records. |
+| `requirements.txt` | Pins the Python packages needed by the dashboard and data generator. |
+| `.gitignore` | Excludes the virtual environment, Python cache files, and local Streamlit secrets from Git. |
+| `data/car-rental-sample-database-100k-v2-postgres.sql` | Source SQL dump used by `build_db.py` to recreate the original dataset in SQLite. |
+| `data/carrental.db` | Ready-to-use SQLite database, included so the app can start without rebuilding data. |
+| `README.md` | Setup, architecture, run instructions, and project notes. |
+| `EXPLICATII.md` | Romanian-language explanation of the data, dashboard pages, calculations, and synthetic demographics. |
+
+### Data flow and derived data
+
+The app reads the supplied SQLite database. `models.ensure_views()` creates the analytical `v_booking` and `v_costs` views when the app starts; these are SQL views over the source tables, not copied data. Queries from the page modules go through `models.query()` and are cached by Streamlit.
+
+`generate_demographics.py` adds synthetic demographic tables and a `v_customer_profile` view. The generator is separate from normal app startup. Age band and membership analysis work with the supplied database; generated income, education, and marital-status dimensions appear after the generator has been run. These values are synthetic, not facts from the original rental dataset.
 
 ## Run locally
 
@@ -23,8 +58,10 @@ Run these commands from this project directory. On Linux:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-./.venv/bin/streamlit run app.py
+python manage.py
 ```
+
+You can also pass Streamlit options through the launcher, for example `python manage.py --server.port 8502`.
 
 The checked-in `data/carrental.db` is ready to use. If you need to rebuild it from the SQL source, run:
 
@@ -35,7 +72,7 @@ python generate_demographics.py
 
 **Rebuilding the database replaces `data/carrental.db`.** Run the demographics generator again afterward; it recreates the generated customer data. Both scripts resolve their paths relative to their own location and can be called by absolute script path from another working directory.
 
-If `python` is not available on your system, activate `.venv` first or use `python3` for the scripts. To start the app without activating the environment, use `./.venv/bin/streamlit run app.py`.
+If `python` is not available on your system, activate `.venv` first or use `python3` for the scripts. To start without activating the environment, run `./.venv/bin/python manage.py`.
 
 ## Dashboard pages
 
@@ -72,7 +109,7 @@ From this directory, initialize Git and commit the project files:
 
 ```bash
 git init
-git add .gitignore README.md app.py db.py build_db.py generate_demographics.py requirements.txt views data
+git add .gitignore README.md EXPLICATII.md manage.py app.py db.py models.py serializers.py urls.py build_db.py generate_demographics.py requirements.txt views data
 git commit -m "Add car rental decision support app"
 git branch -M main
 git remote add origin https://github.com/YOUR-USERNAME/YOUR-REPOSITORY.git
