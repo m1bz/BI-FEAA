@@ -4,6 +4,7 @@ from io import BytesIO
 import math
 import pandas as pd
 import xlsxwriter
+from services.exports import category_findings
 
 NAMES = {
     "summary": "Summary",
@@ -95,12 +96,28 @@ def build_excel_workbook(tables, score_low, score_high):
                     sheet.write_string(row_index, col, str(value), formats["text"])
             if key == "settings":
                 sheet.set_row(row_index, 42)
-        if len(frame):
+        if key == "summary":
+            settings = dict(tables["settings"].itertuples(index=False, name=None))
+            summary_lines = [
+                (label, settings[label])
+                for label in (
+                    "Pickup dates", "Revenue basis", "Pickup states", "Categories",
+                    "Pickup branches", "City/branch search", "Currency",
+                )
+                if label in settings
+            ]
+            summary_lines += [("Finding", finding) for finding in category_findings(tables["categories"])]
+            for row, (label, value) in enumerate(summary_lines, start=3):
+                sheet.write_string(row, 0, label, formats["header"])
+                sheet.write_string(row, 1, str(value), formats["text"])
+                sheet.set_row(row, min(160, max(30, 15 * math.ceil(len(str(value)) / 42))))
+            sheet.set_column(1, 1, 44)
+        elif len(frame):
             sheet.autofilter(0, 0, len(frame), len(frame.columns) - 1)
 
     chart_sheet = book.add_worksheet("Charts")
 
-    def chart(key, fields, kind, anchor):
+    def chart(key, fields, kind, anchor, sheet=chart_sheet):
         frame = tables[key]
         if frame.empty:
             return
@@ -124,19 +141,19 @@ def build_excel_workbook(tables, score_low, score_high):
             }
         )
         obj.set_y_axis({"num_format": "#,##0"})
-        obj.set_size({"width": 760, "height": 380})
-        chart_sheet.insert_chart(anchor, obj)
+        obj.set_size({"width": 625 if key == "categories" else 760, "height": 330 if key == "categories" else 380})
+        sheet.insert_chart(anchor, obj)
 
     chart("monthly", ["revenue"], "line", "A1")
-    chart("categories", ["bookings"], "column", "A22")
+    chart("categories", ["bookings"], "column", "D4", sheets["summary"])
     chart(
         "forecast",
         ["actual_revenue", "forecast_revenue", "lower_95", "upper_95"],
         "line",
-        "A43",
+        "A22",
     )
     states = tables["states"]
-    if len(states):
+    if len(states) and "score" in states.columns:
         col = states.columns.get_loc("score")
         for criterion, value, color in [
             ("<", score_low, "#F4CCCC"),

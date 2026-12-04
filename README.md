@@ -14,7 +14,7 @@ This is a **Streamlit application**, not a Django or REST project. It has no HTT
 2. `app.py` sets the page layout, checks that the SQLite database is available, prepares the shared sidebar, and reads the selected page and revenue basis.
 3. `urls.py` maps the selected sidebar label to the matching function in `views/`.
 4. The page renderer requests data through `models.py`. That module creates the shared SQL analysis views and runs parameterized, cached SQL queries against SQLite.
-5. The page may pass query results through `serializers.py` to calculate the columns shown in its table. It then renders tables, charts, controls, and insights with Streamlit. The Exports frontend uses services to prepare downloadable Excel and HTML reports.
+5. The page may pass query results through `serializers.py` to calculate the columns shown in its table. It then renders tables, charts, controls, and insights with Streamlit. The Exports frontend uses services to prepare downloadable Excel, HTML, and PDF reports.
 
 In short: **`manage.py` → `app.py` → `urls.py` → `views/` → `models.py` → SQLite**, with `serializers.py` shaping selected query results for display.
 
@@ -36,7 +36,7 @@ In short: **`manage.py` → `app.py` → `urls.py` → `views/` → `models.py` 
 | `views/profitability.py` | Compares revenue, maintenance cost, profit, and margin by category and selected year. |
 | `views/customer_profile.py` | Groups bookings by age, membership, or generated demographics; lets users inspect a group’s categories and models. |
 | `views/revenue_forecast.py` | Builds the monthly history and forecast using the selected horizon and Seasonal, Linear trend, or Average growth method. |
-| `views/price_impact.py` | Applies the chosen price change and elasticity assumption to the 2025 revenue baseline. |
+| `views/price_impact.py` | Applies the chosen price change and direct demand-change assumption to the 2025 revenue baseline. |
 | `views/exports.py` | Connects the page registry to `frontend/exports.py`. |
 | `build_db.py` | Converts the included PostgreSQL dump into SQLite, creates useful indexes, and checks expected row counts and date range. Rebuilding replaces the existing database. |
 | `generate_demographics.py` | Generates reproducible synthetic income, education, and marital-status data, creates the customer profile view, and validates the generated records. |
@@ -54,15 +54,17 @@ The app reads the supplied SQLite database. `models.ensure_views()` creates the 
 
 `generate_demographics.py` adds synthetic demographic tables and a `v_customer_profile` view. The generator is separate from normal app startup. Age band and membership analysis work with the supplied database; generated income, education, and marital-status dimensions appear after the generator has been run. These values are synthetic, not facts from the original rental dataset.
 
-The Exports page has independent sections. Apply the date/location/category filters once; their cached dataset is reused when changing weights, forecast settings, or the map metric. Streamlit fragments rerun only the section being edited. The workbook and HTML are built separately when their **Prepare** buttons are clicked. Downloads rerun only their own fragment, using the saved bytes, and never trigger another database scan or rebuild.
+Exports opens with the full dataset. The main filters are pickup dates, pickup states, and car categories. Branches and text search are under **Advanced location filters**. Branch choices follow the selected states. **Apply data filters** updates the report, and the applied selection appears above the tabs.
 
-The default workbook contains Summary, Monthly, By Category, By State, Payment Methods, Forecast, Settings, and Charts. Enable **Include individual booking detail** for an additional sheet. Data sheets use the normal Excel grid: column headings in row 1, records starting in row 2, visible gridlines, and ordinary scrolling without frozen panes. There are no merged report titles or print-page settings. Percentages use Excel percentage values, dates are dates, and money uses two decimals. Currency is not specified by the dataset. Editable charts are on a separate Charts sheet so they do not cover or scroll over the data.
+**Summary** shows bookings, revenue, revenue per booking, payment coverage, and the leading categories. The Excel Summary sheet includes the same selection, measures, category findings, and an editable category chart. The workbook also contains Monthly, By Category, By State, Payment Methods, Forecast, Settings, and Charts. Individual booking details are optional.
 
-Revenue per booking always divides selected-basis revenue by **all filtered bookings**. Missing recorded payments contribute zero to aggregated revenue, but remain blank in the detail sheet. Payment coverage describes availability of recorded payments, not collection performance. State scores normalize the selected states' measures to 0–100 and apply normalized user weights; equal positive measures contribute 50, and all-zero measures contribute zero. A score at the high threshold belongs to the High band. This is a relative comparison, not a profitability score.
+Revenue per booking uses all filtered bookings as the denominator. Payments and estimated amounts are grouped by booking pickup date. Missing recorded payments contribute zero to aggregates and stay blank in individual detail. The source does not specify a currency.
 
-The export forecast excludes partial boundary months and fills missing complete months with zero. It uses the existing seasonal, linear, or average-growth method. Forecast bounds are indicative historical-variation bands, not statistically validated 95% coverage. The original Revenue forecast page retains its existing monthly-history behavior. Negative forecasts are displayed rather than silently clipped.
+Both forecast views exclude partial boundary months and fill missing full months with zero. Seasonal is available with at least 12 complete months. For sufficiently long series, the reported MAE is the average absolute monthly error on the latest months held out of training. Bounds reflect historical monthly variation.
 
-HTML maps embed Plotly JavaScript and include state results and recorded payment mix; geographic outlines may still require access to Plotly's map resources. The geographic section shows one state map with a **Show state markers** checkbox. The HTML download follows that choice. Markers use approximate state centers because the source has no branch coordinates. Both downloadable files are snapshots: prepare again after changing settings. Data filter or revenue-basis changes clear previous download snapshots.
+**Map and states** offers an interactive map with optional markers and advanced relative scoring for selections with at least two states. Low/Medium/High coloring in Excel applies when scoring is enabled. HTML includes the report filters and revenue basis, the map, the state table, and the recorded payment mix. Geographic outlines can require access to Plotly's map resources. Markers use approximate state centers.
+
+**Downloads** prepares Excel and the printable PDF summary. The PDF contains the selection, key metrics, category chart, findings, and forecast overview. The HTML has its own prepare button in **Map and states**. Prepare a new file after changing the settings it uses.
 
 ### Why each export feature exists
 
@@ -75,6 +77,7 @@ HTML maps embed Plotly JavaScript and include state results and recorded payment
 | Weights, score thresholds, conditional formatting | Adopted from the example in `image.png`. The rental topic does not explicitly require a weighted ranking. Booking volume, revenue, and payment coverage are our chosen inputs, not prescribed business KPIs. |
 | Payment method pie | Adopted from the example in `image1.png`; not expressly required by the rental-topic brief. It describes recorded transactions only. |
 | Summary, Settings, and optional booking details | Added to explain and audit the exported numbers; these exact sheets were not requested. |
+| PDF summary | Printable overview for presentation and sharing. |
 | Presentation guide | Added for C4's source/data/presentation deliverable. |
 
 The reference application's exact methods, sheet names, API, and intermediate JSON are examples rather than wording in the supplied grading grid. This app uses Python forecasting and HTML maps; it does not claim to implement MapPoint or that reference application's local HTTP API/JSON pipeline. The export page does not currently export the existing profitability, customer-profile, or price-impact pages; the rental-topic brief requires those analyses in the app, and the grading grid does not specify an export for every page.
@@ -85,7 +88,8 @@ The reference application's exact methods, sheet names, API, and intermediate JS
 - `frontend/maps.py` builds geographic figures and fills `frontend/templates/map.html`.
 - `frontend/assets/sidebar.css` contains sidebar styling loaded by `app.py`.
 - `services/exports.py` owns parameterized filtering, cached data aggregation, scoring, and forecast preparation; it contains no rendering calls.
-- `services/workbook.py` writes Excel files directly row by row with bounded writer memory.
+- `services/workbook.py` writes the Excel workbook.
+- `services/pdf.py` builds the printable summary with ReportLab.
 - `views/exports.py` connects the page registry to the frontend. The other `views/` files remain Streamlit page renderers.
 - `exporters.py` preserves compatibility imports for the report builders.
 - `tests/test_exports.py` checks source-total reconciliation, forecast boundaries, score ranges, and Excel values/types/charts. Run `python -m unittest discover -s tests -v`.
@@ -118,18 +122,18 @@ If `python` is not available on your system, activate `.venv` first or use `pyth
 ## Dashboard pages
 
 1. **Rental mix** — booking counts and category shares; filter by year and drill into models.
-2. **Profitability** — revenue, maintenance costs, profit, and margin by category and year.
-3. **Customer profile** — rental category by age, membership, generated income band, education, or marital status.
+2. **Profitability** — categories ranked by revenue less recorded maintenance, with margin and result per booking.
+3. **Customer profile** — category shares within each age-at-pickup, membership, or synthetic demographic group.
 4. **Revenue forecast** — historical monthly revenue plus a selectable forecast horizon and method.
-5. **Price impact** — scenario comparison for price changes and a user-selected demand-elasticity assumption.
-6. **Exports** — interactive filters, descriptive and predictive previews, state score controls, Excel workbook download, and interactive map HTML download.
+5. **Price impact** — scenario comparison for price changes and a user-selected demand change.
+6. **Exports** — filtered summary, forecast with historical error, interactive geography, and Excel, HTML, and PDF downloads.
 
 The Revenue basis selector applies across views:
 
 - **Recorded payments** sums amounts in `payments`. In this sample, only about 35% of bookings have a payment record, so it represents observed payments for that subset.
 - **Estimated** calculates every booking from `rates.daily_rate × rental days × (1 − booking discount)`. It covers bookings without a payment too, but it is a rate-based estimate, not evidence of money received.
 
-Profit subtracts recorded maintenance costs. Those costs cover the fleet while Recorded payments covers only paid bookings, so profit on that basis is understated. The price-impact elasticity is an assumption, not a value learned from the data.
+The result after maintenance subtracts recorded fleet maintenance from the selected revenue basis. Recorded payments covers the subset of bookings with a payment record. Other operating costs are outside the calculation. The price-impact demand change is entered directly by the user; it is an assumption, not a value learned from the data.
 
 ## Generated customer demographics
 

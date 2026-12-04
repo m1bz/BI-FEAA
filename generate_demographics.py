@@ -3,10 +3,10 @@ from pathlib import Path
 import sqlite3
 
 import numpy as np
+from models import DB_PATH, ensure_views
 
 
 ROOT = Path(__file__).resolve().parent
-DB_PATH = ROOT / "data" / "carrental.db"
 DISCLOSURE = "These demographic values were generated for this project and are not present in the original car-rental dataset."
 SEED = 42
 
@@ -195,6 +195,7 @@ def cramers_v(con, left, right):
 
 
 def validate():
+    ensure_views()
     con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
         count = con.execute("SELECT COUNT(*) FROM customer_demographics").fetchone()[0]

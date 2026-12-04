@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from html import escape
+import re
 
 import plotly.graph_objects as go
 import plotly.io as pio
@@ -60,7 +61,7 @@ def make_state_map(states, metric, show_markers=False):
     return choropleth
 
 
-def build_map_html(state_map, payment_mix, metric_label, states):
+def build_map_html(state_map, payment_mix, metric_label, states, context=None):
     """Return an HTML report with embedded Plotly JS; geographic resources may require network access."""
     if payment_mix.empty:
         pie = go.Figure()
@@ -89,14 +90,21 @@ def build_map_html(state_map, payment_mix, metric_label, states):
         for column in [
             "state",
             "bookings",
-            "paid_share_pct",
             "revenue",
+            "average_revenue_per_booking",
+            "paid_share_pct",
             "score",
             "score_band",
         ]
         if column in states.columns
     ]
-    state_table = states[table_columns].to_html(
+    state_table = states.sort_values(
+        "bookings" if metric_label == "Bookings" else "revenue", ascending=False,
+    )[table_columns].rename(columns={
+        "state": "Pickup state", "bookings": "Bookings",
+        "paid_share_pct": "Bookings with payment (%)", "revenue": "Revenue",
+        "average_revenue_per_booking": "Revenue per booking",
+    }).to_html(
         index=False,
         classes="state-table",
         border=0,
@@ -105,12 +113,14 @@ def build_map_html(state_map, payment_mix, metric_label, states):
     template = (Path(__file__).parent / "templates/map.html").read_text()
     replacements = dict(
         metric_label=escape(metric_label),
+        filters="".join(
+            f"<div><dt>{escape(label)}</dt><dd>{escape(value)}</dd></div>"
+            for label, value in (context or {}).items()
+        ),
         choropleth=chart_html[0],
         payments=chart_html[1],
         marker_note=("Markers use approximate state centers; larger circles indicate higher values."
                      if any(trace.type == "scattergeo" for trace in state_map.data) else ""),
         state_table=state_table,
     )
-    for name, value in replacements.items():
-        template = template.replace("{{" + name + "}}", value)
-    return template
+    return re.sub(r"\{\{(\w+)\}\}", lambda match: replacements[match[1]], template)

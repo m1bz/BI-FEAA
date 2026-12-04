@@ -43,6 +43,8 @@ def render(_revenue_col):
         return
 
     st.subheader("Rental mix" if not active_category else f"Models in {active_category}")
+    if active_category:
+        st.caption(f"Each share is a percentage of bookings in {active_category} for the selected period.")
     st.dataframe(df, use_container_width=True, hide_index=True)
     bar = px.bar(df, x=group, y="bookings", title="Bookings by " + group)
     pie_colors = px.colors.qualitative.Plotly

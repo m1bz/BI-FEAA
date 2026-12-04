@@ -13,7 +13,14 @@ import streamlit as st
 DB_PATH = Path(__file__).resolve().parent / "data" / "carrental.db"
 
 BOOKING_VIEW = """
-CREATE VIEW IF NOT EXISTS v_booking AS
+CREATE VIEW v_booking AS
+WITH booking_age AS (
+    SELECT b.*, cu.membership_id,
+           CAST(strftime('%Y', b.pickup_date) AS INTEGER)
+           - CAST(strftime('%Y', cu.birth_date) AS INTEGER)
+           - (strftime('%m-%d', b.pickup_date) < strftime('%m-%d', cu.birth_date)) age
+    FROM bookings b JOIN customers cu ON cu.id=b.customer_id
+)
 SELECT b.id booking_id, date(b.pickup_date) pickup_date,
        CAST(strftime('%Y', b.pickup_date) AS INTEGER) year,
        strftime('%Y-%m', b.pickup_date) month, c.name category,
@@ -21,43 +28,36 @@ SELECT b.id booking_id, date(b.pickup_date) pickup_date,
        b.pickup_location_id, b.dropoff_location_id,
        lp.city pickup_city, lp.state pickup_state, lp.name pickup_branch,
        ld.city dropoff_city, ld.state dropoff_state, ld.name dropoff_branch,
-       CAST((julianday(date(b.pickup_date)) - julianday(cu.birth_date)) / 365.2425 AS INTEGER) age_at_pickup,
+       b.age age_at_pickup,
        CASE
-         WHEN CAST((julianday(date(b.pickup_date))-julianday(cu.birth_date))/365.2425 AS INTEGER) BETWEEN 18 AND 29 THEN '18-29'
-         WHEN CAST((julianday(date(b.pickup_date))-julianday(cu.birth_date))/365.2425 AS INTEGER) BETWEEN 30 AND 39 THEN '30-39'
-         WHEN CAST((julianday(date(b.pickup_date))-julianday(cu.birth_date))/365.2425 AS INTEGER) BETWEEN 40 AND 49 THEN '40-49'
-         WHEN CAST((julianday(date(b.pickup_date))-julianday(cu.birth_date))/365.2425 AS INTEGER) BETWEEN 50 AND 59 THEN '50-59'
+         WHEN b.age IS NULL OR b.age < 0 THEN 'Unknown'
+         WHEN b.age < 18 THEN 'Under 18'
+         WHEN b.age < 30 THEN '18-29'
+         WHEN b.age < 40 THEN '30-39'
+         WHEN b.age < 50 THEN '40-49'
+         WHEN b.age < 60 THEN '50-59'
          ELSE '60+' END age_band,
        mem.tier membership_tier,
        MAX(1, CAST(julianday(b.dropoff_date)-julianday(b.pickup_date)+0.999999 AS INTEGER)) days,
        p.amount recorded_revenue,
        r.daily_rate * MAX(1, CAST(julianday(b.dropoff_date)-julianday(b.pickup_date)+0.999999 AS INTEGER)) * (1-d.percent/100.0) est_revenue
-FROM bookings b JOIN vehicles v ON v.id=b.vehicle_id
+FROM booking_age b JOIN vehicles v ON v.id=b.vehicle_id
 JOIN models mo ON mo.id=v.model_id JOIN manufacturers mf ON mf.id=mo.manufacturer_id
 JOIN categories c ON c.id=mo.category_id
 JOIN rates r ON r.category_id=c.id JOIN discounts d ON d.id=b.discount_id
-JOIN customers cu ON cu.id=b.customer_id JOIN memberships mem ON mem.id=cu.membership_id
+JOIN memberships mem ON mem.id=b.membership_id
 JOIN locations lp ON lp.id=b.pickup_location_id
 JOIN locations ld ON ld.id=b.dropoff_location_id
 LEFT JOIN (SELECT booking_id, SUM(amount) amount FROM payments GROUP BY booking_id) p ON p.booking_id=b.id;
 """
 COST_VIEW = """
-CREATE VIEW IF NOT EXISTS v_costs AS
+CREATE VIEW v_costs AS
 SELECT m.cost, c.name category, CAST(strftime('%Y',m.start_date) AS INTEGER) year,
        strftime('%Y-%m',m.start_date) month
 FROM maintenances m JOIN vehicles v ON v.id=m.vehicle_id
 JOIN models mo ON mo.id=v.model_id JOIN categories c ON c.id=mo.category_id
 """
-REQUIRED_BOOKING_COLUMNS = {
-    "pickup_location_id",
-    "dropoff_location_id",
-    "pickup_city",
-    "pickup_state",
-    "pickup_branch",
-    "dropoff_city",
-    "dropoff_state",
-    "dropoff_branch",
-}
+ANALYTICAL_VIEWS = {"v_booking": BOOKING_VIEW, "v_costs": COST_VIEW}
 
 
 def ensure_views():
@@ -67,26 +67,20 @@ def ensure_views():
             f"Database missing: {DB_PATH}. Build it with: python build_db.py"
         )
     with sqlite3.connect(DB_PATH) as con:
-        booking_exists = con.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='view' AND name='v_booking'"
-        ).fetchone()
-        costs_exist = con.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='view' AND name='v_costs'"
-        ).fetchone()
-        booking_columns = (
-            {row[1] for row in con.execute("PRAGMA table_info(v_booking)")}
-            if booking_exists
-            else set()
-        )
-        if (
-            not booking_exists
-            or not costs_exist
-            or not REQUIRED_BOOKING_COLUMNS.issubset(booking_columns)
-        ):
-            con.executescript(
-                "DROP VIEW IF EXISTS v_booking; DROP VIEW IF EXISTS v_costs;"
-            )
-            con.executescript(BOOKING_VIEW + COST_VIEW)
+        definitions = dict(con.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='view' "
+            "AND name IN ('v_booking', 'v_costs')"
+        ))
+        stale = {
+            name: sql.strip().rstrip(";")
+            for name, sql in ANALYTICAL_VIEWS.items()
+            if definitions.get(name) != sql.strip().rstrip(";")
+        }
+        if stale:
+            con.execute("BEGIN IMMEDIATE")
+            for name, sql in stale.items():
+                con.execute(f"DROP VIEW IF EXISTS {name}")
+                con.execute(sql)
 
 
 @st.cache_data(show_spinner=False)

@@ -58,7 +58,7 @@ Arată numărul și ponderea rezervărilor pentru fiecare categorie. Poți filtr
 
 - Graficul cu bare compară numărul de rezervări.
 - Pie chart-ul arată ponderea categoriilor; fiecare felie are culoarea ei și poate fi apăsată.
-- Click pe bară sau felie intră în categoria respectivă și afișează modelele ei. Sidebar-ul marchează categoria selectată.
+- Click pe bară sau felie intră în categoria respectivă și afișează modelele ei. Sidebar-ul marchează categoria selectată, iar ponderile modelelor se calculează în interiorul ei.
 - **← All categories** revine la lista completă.
 
 ### 2. Profitability
@@ -68,19 +68,19 @@ Compară venitul, mentenanța, profitul și marja pe categorie și an:
 - `profit = venit − cost mentenanță`
 - `marjă = profit / venit × 100`
 
-Graficul cu bare grupate pune venitul, costul și profitul unul lângă altul. Mentenanța acoperă toată flota, iar Recorded payments doar rezervările cu plată, de aceea profitul pe baza Recorded este subestimat. Pagina avertizează despre asta.
+Clasamentul evidențiază categoria cu rezultatul cel mai mare și pe cea cu rezultatul cel mai mic după mentenanță. Tabelul include rezultatul pe rezervare. Calculul acoperă mentenanța înregistrată pentru flotă. Celelalte costuri de operare sunt în afara calculului.
 
 ### 3. Customer profile
 
 Alegi o dimensiune: **Age band**, **Membership**, **Income band**, **Education** sau **Marital status**. Ultimele trei sunt marcate **GENERATED**.
 
 - În starea **All**, fiecare bară reprezintă o grupă, de exemplu `18-29` sau `standard`.
-- Bara este împărțită pe categorii auto. Înălțimea totală și fiecare segment arată numere reale de rezervări, nu procente normalizate la 100%.
+- Bara este împărțită pe categorii auto. Segmentele arată procente în interiorul grupei. Tabelul și detaliile din grafic păstrează numărul rezervărilor.
 - Legenda arată categoriile: Economy, Compact, Midsize, SUV, Minivan și Luxury.
 - Click pe bară sau alegerea grupei din sidebar restrânge pagina la acel grup. Apar rezervările pe categorie și model și graficul modelelor.
 - **← All profile groups** revine la toate grupele.
 
-Vârsta din profil este calculată la 31 decembrie 2025. Rezervările repetate sunt numărate; deci graficul descrie rezervări, nu numărul de clienți unici.
+Vârsta de pe pagina de profil se calculează la data programată a preluării. Rezervările clienților sub 18 ani au o grupă separată. Vârsta de referință pentru generarea venitului sintetic rămâne cea de la 31 decembrie 2025. Graficul numără fiecare rezervare.
 
 ### 4. Revenue forecast
 
@@ -90,25 +90,25 @@ Graficul liniar arată venitul lunar istoric și valorile estimate după ultima 
 - **Linear trend** prelungește o linie ajustată pe venitul lunar; nu modelează bine sezonalitatea.
 - **Average growth** aplică rata medie de schimbare lunară observată în trecut.
 
-Banda de variație este orientativă și se bazează pe variația lunară istorică; nu garantează venitul viitor.
+Banda de variație este orientativă. Pagina și exportul folosesc luni complete, cu zero pentru golurile din interior. Seasonal este disponibil de la 12 luni. Când există suficient istoric, MAE arată diferența absolută medie pe lunile recente păstrate pentru verificare.
 
 ### 5. Price impact
 
-Pornește de la venitul din 2025 și compară baza cu un scenariu după modificarea prețului. Poți schimba prețul, elasticitatea și categoria.
+Pornește de la venitul din 2025 și compară baza cu un scenariu. Poți schimba prețul, modificarea cererii și categoria. O modificare negativă a cererii înseamnă mai puține închirieri; valoarea este introdusă direct de utilizator, nu este estimată din date.
 
-`venit scenariu = venit de bază × (1 + schimbare preț) × (1 + elasticitate × schimbare preț)`
+`venit scenariu = venit de bază × (1 + schimbare preț) × (1 + schimbare cerere)`
 
-Elasticitatea este o presupunere aleasă de utilizator, nu este estimată din rezervări. Costurile rămân fixe. Graficul arată consecința formulei, nu o prognoză sigură a comportamentului clienților.
+De exemplu, o creștere de preț de 10% împreună cu o scădere a cererii de 8% produce `venit de bază × 1,10 × 0,92`. Rezultatul este o simulare a ipotezei introduse. Pagina afișează veniturile înainte și după, diferența procentuală și schimbarea de cerere care ar păstra venitul la nivelul de bază.
 
 ## Exporturi pentru Tema 2
 
-Pagina **Exports** folosește un formular pentru filtrele de date, locație și categorie. Secțiunile pentru scor, prognoză și hartă au controale independente: se actualizează doar secțiunea modificată. Datele filtrate sunt păstrate în cache. Fișierele Excel și HTML se pregătesc separat, la apăsarea butonului dedicat, apoi se descarcă fără reconstruirea analizei.
+În **Exports**, filtrele principale sunt perioada de preluare, statul și categoria. Filiala și căutarea în oraș sau filială sunt în **Advanced location filters**. Alegerea statului restrânge filialele disponibile. **Apply data filters** aplică selecția în toate rapoartele.
 
-Codul interfeței se află în `frontend/exports.py`, graficele geografice în `frontend/maps.py`, șablonul HTML în `frontend/templates/map.html`, iar stilul sidebar-ului în `frontend/assets/sidebar.css`. `services/exports.py` pregătește datele și calculele; `services/workbook.py` scrie Excel-ul. `views/exports.py` conectează pagina la meniu.
+- **Excel** include contextul și graficul categoriilor în Summary, plus tabele lunare, categorii, state, metode de plată, prognoză, setări și grafice editabile. Detaliile pe rezervare sunt opționale. Scorurile și culorile pentru state sunt disponibile dacă activezi comparația avansată.
+- **HTML** include perioada, baza de venit și filtrele, o hartă cu markere opționale, un tabel pe state și distribuția tranzacțiilor după metoda de plată. Contururile geografice pot necesita acces la resursele Plotly.
+- **PDF** include contextul selecției, indicatorii principali, graficul categoriilor, concluziile și un rezumat al prognozei.
 
-Excel-ul include foi descriptive, scoruri pe state, prognoza, setările și grafice editabile. Detaliile individuale ale rezervărilor sunt opționale. Mediile împart venitul la toate rezervările filtrate; lipsa unei plăți rămâne o celulă goală în detalii. Procentele au valori și formate procentuale Excel reale. Prognoza exportată exclude lunile parțiale de la limitele intervalului și consideră zero lunile complete fără rezervări. Scorul compară relativ statele selectate și nu măsoară profitabilitatea. Pragurile controlează culorile din Excel.
-
-HTML-ul include o singură hartă pe state, cu markere opționale activate prin checkbox, și structura plăților. Biblioteca Plotly este inclusă în fișier, dar contururile geografice pot necesita acces la resursele Plotly. Markerele folosesc centre aproximative ale statelor, deoarece datele nu conțin coordonate ale filialelor.
+Venitul mediu folosește toate rezervările filtrate. Datele de venit se grupează după preluarea programată. Fiecare fișier se pregătește cu butonul său și reflectă setările care îi sunt aplicabile.
 
 ## Tabelele noi pentru clienți
 
@@ -149,8 +149,8 @@ Tabelul este un index pentru prezentare și modificări. Fiecare link duce la fi
 | Pornirea serverului | [manage.py → main()](manage.py#L11) | Lansează `python -m streamlit run app.py` cu interpretul activ; acceptă și aliasul `runserver`. |
 | Titlu, sidebar și baza venitului | [app.py → main()](app.py#L12) | Configurează pagina; selectorul Recorded/Estimated stabilește `revenue_col` transmis paginilor. |
 | Navigarea între pagini | [urls.py → render_page()](urls.py#L21) | Dicționarul `PAGES` asociază fiecare etichetă cu `render()` al paginii. |
-| Crearea view-urilor SQLite | [models.py → ensure_views()](models.py#L63) | Verifică existența și coloanele view-urilor; le creează când lipsesc ori au schema veche. |
-| Citirea datelor și cache SQL | [models.py → query()](models.py#L93) | Execută SQL parametrizat și returnează un DataFrame; `version` poate invalida cache-ul când baza se schimbă. |
+| Crearea view-urilor SQLite | [models.py → ensure_views()](models.py#L63) | Compară definițiile view-urilor și le actualizează când lipsesc sau diferă. |
+| Citirea datelor și cache SQL | [models.py → query()](models.py#L87) | Execută SQL parametrizat și returnează un DataFrame; `version` poate invalida cache-ul când baza se schimbă. |
 | Numărul și ponderea rezervărilor | [views/rental_mix.py → render()](views/rental_mix.py#L10) | SQL `COUNT(*)` și `share_pct`; grupează pe categorie sau model și aplică filtrul de an. |
 | Selectarea categoriei prin grafic | [views/common.py → sync_rental_category()](views/common.py#L25) | Copiază selecția barei în filtrul categoriei. Click-ul pe pie este tratat în `views/rental_mix.py → render()`. |
 | Revenirea la toate categoriile | [views/common.py → clear_rental_category()](views/common.py#L39) | Resetează categoria și versiunile widgeturilor din session state. |
@@ -158,27 +158,27 @@ Tabelul este un index pentru prezentare și modificări. Fiecare link duce la fi
 | Calculul profitului și marjei | [serializers.py → profitability()](serializers.py#L9) | Unește veniturile cu costurile; `profit = revenue - cost`, iar marja este procentuală și rămâne goală la venit zero. |
 | Profilul clienților | [views/customer_profile.py → render()](views/customer_profile.py#L9) | Construiește gruparea pe vârstă/membership/date sintetice și detaliile pe modele. `row_pct` este ponderea categoriei în grupa respectivă. |
 | Drill-down în grupul de clienți | [views/common.py → sync_profile_group()](views/common.py#L45) | Mută selecția din grafic în filtrul grupei. |
-| Pagina prognozei | [views/revenue_forecast.py → render()](views/revenue_forecast.py#L12) | Citește venitul lunar, solicită metoda comună de prognoză și construiește graficul cu istoric și estimări. |
-| Pregătirea seriei lunare | [forecasting.py → prepare_monthly_series()](forecasting.py#L9) | Transformă lunile într-un index lunar. Pagina originală interpolează golurile; Exports furnizează deja lunile complete cu zero pentru goluri. |
-| Metodele de prognoză | [forecasting.py → forecast_monthly()](forecasting.py#L19) | Ramurile Seasonal, Linear trend și Average growth; calculează lunile viitoare și banda orientativă. |
-| Tabelul rezultat al prognozei | [serializers.py → forecast()](serializers.py#L17) | Construiește coloanele month, forecast_revenue, lower_95 și upper_95. Ultimele două sunt denumiri interne, nu o validare a probabilității de 95%. |
-| Scenariul de preț: interfață | [views/price_impact.py → render()](views/price_impact.py#L11) | Alege schimbarea prețului, elasticitatea și categoria, apoi raportează efectul calculat asupra venitului de bază din 2025. |
-| Scenariul de preț: calcul | [serializers.py → price_scenario()](serializers.py#L27) | `scenario = baseline × (1 + price_change) × (1 + elasticity × price_change)`; calculează delta și delta_pct. |
-| Intrarea în pagina Exports | [frontend/exports.py → render()](frontend/exports.py#L174) | Afișează formularul filtrelor, aplică selecția și apelează secțiunile independente. `views/exports.py` reexportă această funcție pentru meniu. |
-| Opțiunile filtrelor Exports | [services/exports.py → filter_options()](services/exports.py#L185) | Citește limitele de dată, statele/filialele și categoriile pentru controale; nu desenează interfața. |
+| Pagina prognozei | [views/revenue_forecast.py → render()](views/revenue_forecast.py#L15) | Citește venitul lunar, solicită metoda comună de prognoză și construiește graficul cu istoric și estimări. |
+| Pregătirea seriei lunare | [forecasting.py → prepare_monthly_series()](forecasting.py#L27) | Ambele pagini folosesc luni complete și umplu cu zero golurile din interiorul intervalului. |
+| Metodele de prognoză | [forecasting.py → forecast_monthly()](forecasting.py#L37) | Ramurile Seasonal, Linear trend și Average growth; calculează lunile viitoare și banda orientativă. |
+| Tabelul rezultat al prognozei | [serializers.py → forecast()](serializers.py#L18) | Construiește coloanele month, forecast_revenue, lower_95 și upper_95. Ultimele două sunt denumiri interne, nu o validare a probabilității de 95%. |
+| Scenariul de preț: interfață | [views/price_impact.py → render()](views/price_impact.py#L11) | Alege schimbarea prețului, schimbarea cererii și categoria, apoi raportează efectul calculat asupra venitului de bază din 2025. |
+| Scenariul de preț: calcul | [serializers.py → price_scenario()](serializers.py#L28) | `scenario = baseline × (1 + price_change) × (1 + demand_change)`; calculează delta și delta_pct. |
+| Intrarea în pagina Exports | [frontend/exports.py → render()](frontend/exports.py#L217) | Aplică selecția și afișează filele de rezumat, prognoză, hartă și descărcări. `views/exports.py` reexportă această funcție pentru meniu. |
+| Opțiunile filtrelor Exports | [services/exports.py → filter_options()](services/exports.py#L193) | Citește limitele de dată, statele/filialele și categoriile pentru controale; nu desenează interfața. |
 | Condițiile SQL pentru export | [services/exports.py → where_for_export()](services/exports.py#L9) | Construiește WHERE cu placeholders `?`; filtrează după data și locația preluării, categorie și text. |
-| Rezervările filtrate | [services/exports.py → load_bookings()](services/exports.py#L64) | Unește rezervările cu plățile și metodele de plată; păstrează rezultatul în cache separat de setările vizuale. |
-| Analiza descriptivă și plățile | [services/exports.py → analysis()](services/exports.py#L81) | Calculează totaluri, agregări lunare/pe categorie/pe stat, mediile, ponderile și distribuția metodelor de plată. Pregătește și lunile complete pentru prognoză. |
-| Scorul statelor: calcul | [services/exports.py → score_states()](services/exports.py#L31) | Normalizează cele trei măsuri, aplică ponderile și clasifică rezultatul Low/Medium/High. |
-| Scorul statelor: controale | [frontend/exports.py → scores_section()](frontend/exports.py#L34) | Fragment separat pentru ponderi și praguri; salvează scorul curent pentru Excel. |
-| Prognoza exportată: controale | [frontend/exports.py → forecast_section()](frontend/exports.py#L59) | Fragment separat pentru metodă și orizont; afișează prognoza și avertizează când valorile sunt negative. |
-| Prognoza exportată: calcul cache | [services/exports.py → prediction()](services/exports.py#L140) | Apelează metodele comune folosind seria pregătită; salvează rezultatul în cache în funcție de serie, metodă și orizont. |
-| Harta și checkbox-ul markerelor | [frontend/exports.py → maps_section()](frontend/exports.py#L89) | Un singur grafic; checkbox-ul Show state markers transmite True/False. Pregătește separat downloadul HTML. |
-| Culorile și cercurile de pe hartă | [frontend/maps.py → make_state_map()](frontend/maps.py#L27) | Creează Choropleth; dacă show_markers este True adaugă Scattergeo pe aceeași hartă. Constantele STATE_COLOR_SCALE și STATE_CENTERS sunt la începutul fișierului. |
-| Generarea HTML și pie-ului de plăți | [frontend/maps.py → build_map_html()](frontend/maps.py#L63) | Serializează harta și diagrama metodelor de plată în HTML și completează șablonul; pie-ul folosește numărul tranzacțiilor. |
-| Butonul Excel și descărcarea | [frontend/exports.py → workbook_section()](frontend/exports.py#L116) | Citește setările curente, cere tabelele și workbook-ul, apoi oferă fișierul cu st.download_button(). Detaliile individuale sunt opționale. |
-| Pregătirea foilor Excel | [services/exports.py → workbook_tables()](services/exports.py#L148) | Pregătește Summary, Monthly, By Category, By State, Payment Methods, Forecast, Settings și, opțional, Booking Detail. |
-| Scrierea fișierului Excel | [services/workbook.py → build_excel_workbook()](services/workbook.py#L29) | Scrie datele în BytesIO folosind XlsxWriter, cu gridlines și scroll normal; scrie date/procente numeric, grafice pe foaia Charts și culorile scorului. |
+| Rezervările filtrate | [services/exports.py → load_bookings()](services/exports.py#L65) | Unește rezervările cu plățile și metodele de plată; păstrează rezultatul în cache separat de setările vizuale. |
+| Analiza descriptivă și plățile | [services/exports.py → analysis()](services/exports.py#L82) | Calculează totaluri, agregări lunare/pe categorie/pe stat, mediile, ponderile și distribuția metodelor de plată. Pregătește și lunile complete pentru prognoză. |
+| Scorul statelor: calcul | [services/exports.py → score_states()](services/exports.py#L32) | Normalizează cele trei măsuri, aplică ponderile și clasifică rezultatul Low/Medium/High. |
+| Scorul statelor: controale | [frontend/exports.py → state_comparison()](frontend/exports.py#L89) | Ponderi și praguri opționale, disponibile pentru cel puțin două state. |
+| Prognoza exportată: controale | [frontend/exports.py → forecast_section()](frontend/exports.py#L119) | Controlează metoda și orizontul și afișează eroarea istorică și prognoza. |
+| Prognoza exportată: calcul cache | [services/exports.py → prediction()](services/exports.py#L125) | Apelează metodele comune folosind seria pregătită; salvează rezultatul în cache în funcție de serie, metodă și orizont. |
+| Harta și checkbox-ul markerelor | [frontend/exports.py → maps_section()](frontend/exports.py#L148) | Un singur grafic; checkbox-ul Show state markers transmite True/False. Pregătește separat downloadul HTML. |
+| Culorile și cercurile de pe hartă | [frontend/maps.py → make_state_map()](frontend/maps.py#L28) | Creează Choropleth; dacă show_markers este True adaugă Scattergeo pe aceeași hartă. Constantele STATE_COLOR_SCALE și STATE_CENTERS sunt la începutul fișierului. |
+| Generarea HTML și pie-ului de plăți | [frontend/maps.py → build_map_html()](frontend/maps.py#L64) | Serializează harta și diagrama metodelor de plată în HTML și completează șablonul; pie-ul folosește numărul tranzacțiilor. |
+| Butonul Excel și descărcarea | [frontend/exports.py → downloads_section()](frontend/exports.py#L166) | Citește setările curente, cere tabelele și workbook-ul, apoi oferă fișierul cu st.download_button(). Detaliile individuale sunt opționale. |
+| Pregătirea foilor Excel | [services/exports.py → workbook_tables()](services/exports.py#L167) | Pregătește Summary, Monthly, By Category, By State, Payment Methods, Forecast, Settings și, opțional, Booking Detail. |
+| Scrierea fișierului Excel | [services/workbook.py → build_excel_workbook()](services/workbook.py#L30) | Scrie datele în BytesIO folosind XlsxWriter, cu gridlines și scroll normal; scrie date/procente numeric, grafice în Summary și Charts și culorile scorului opțional. |
 | Construirea bazei | [build_db.py → main()](build_db.py#L13) | Transformă dump-ul PostgreSQL în SQLite și verifică numărul de rânduri și intervalul datelor. |
 | Generarea demografiilor | [generate_demographics.py → main()](generate_demographics.py#L87) | Produce venitul, educația și starea civilă sintetice folosind SEED=42 și creează v_customer_profile. |
 | Verificarea demografiilor | [generate_demographics.py → validate()](generate_demographics.py#L197) | Verifică rândurile, valorile lipsă, categoriile și cheile externe, apoi afișează statistici de asociere. |
@@ -210,10 +210,10 @@ frame["paid_share_pct"] = 100 * frame.paid_bookings / frame.bookings
 - [frontend/templates/map.html](frontend/templates/map.html): structura și stilul raportului HTML; are o singură zonă pentru hartă, tabelul statelor și graficul plăților.
 - [frontend/exports.py](frontend/exports.py): controale Streamlit, tabele, grafice, mesaje și butoane. `@st.fragment` izolează actualizarea secțiunilor.
 - [services/exports.py](services/exports.py): SQL, agregări, scoruri și pregătirea tabelelor, fără comenzi de desenare a interfeței.
-- [services/workbook.py](services/workbook.py): formatare și serializare Excel; foaia Charts separă graficele de date.
+- [services/workbook.py](services/workbook.py): formatare și serializare Excel; Summary prezintă selecția, indicatorii și graficul categoriilor.
 - [exporters.py](exporters.py) și [db.py](db.py): importuri de compatibilitate; implementările sunt în modulele către care fac trimitere.
 
-Traseul Excel este `workbook_section()` → `workbook_tables()` → `build_excel_workbook()` → `st.download_button()`. Traseul HTML este `maps_section()` → `make_state_map()` → `build_map_html()` → `st.download_button()`. Fișierele sunt construite în memorie și păstrate în sesiune ca instantanee ale setărilor de la pregătire. Schimbarea filtrelor de date ori a bazei venitului șterge instantaneele; după schimbarea scorului sau prognozei, pregătește Excel-ul din nou pentru a include modificările.
+Traseul Excel este `downloads_section()` → `workbook_tables()` → `build_excel_workbook()` → `st.download_button()`. Traseul PDF este `downloads_section()` → `build_pdf_report()` → `st.download_button()`. Traseul HTML este `maps_section()` → `make_state_map()` → `build_map_html()` → `st.download_button()`. Fișierele sunt construite în memorie și păstrate în sesiune ca instantanee ale setărilor de la pregătire. Schimbarea filtrelor de date ori a bazei venitului șterge instantaneele; după schimbarea scorului sau prognozei, pregătește Excel-ul din nou pentru a include modificările.
 
 ### De unde provin funcționalitățile de export
 

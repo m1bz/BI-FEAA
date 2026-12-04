@@ -7,6 +7,10 @@ body { margin: 0; padding: 24px; background: #f7f8fa; color: #17212b; font: 16px
 main { max-width: 1200px; margin: auto; }
 h1 { margin-bottom: 4px; }
 .note { color: #536273; margin: 0 0 18px; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.filters:empty { display: none; }
+.filters dt { font-weight: bold; }
+.filters dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .card { background: white; border-radius: 10px; padding: 14px; margin: 16px 0; box-shadow: 0 2px 12px #14202b12; }
 .state-table { border-collapse: collapse; width: 100%; }
 .state-table th,.state-table td { border-bottom: 1px solid #e1e6eb; padding: 8px 10px; text-align: left; }
@@ -14,8 +18,9 @@ h1 { margin-bottom: 4px; }
 </style></head>
 <body><main>
 <h1>Car rental geographic analysis</h1>
-<p class="note">Metric: {{metric_label}}. {{marker_note}} The payment-method chart describes recorded payments in the filtered bookings.</p>
+<p class="note">Map shows {{metric_label}} by pickup state. {{marker_note}} Revenue is in source units.</p>
+<dl class="card filters">{{filters}}</dl>
 <section class="card">{{choropleth}}</section>
 <section class="card"><h2>Filtered state results</h2>{{state_table}}</section>
-<section class="card">{{payments}}</section>
+<section class="card"><p class="note">The chart counts recorded transactions by payment method for the selected bookings.</p>{{payments}}</section>
 </main></body></html>

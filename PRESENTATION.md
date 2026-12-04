@@ -24,17 +24,17 @@ This five-slide outline is designed for a short project demonstration. Use the a
 
 ## Slide 4 — Homework 2 exports
 
-**On the slide:** Filters → previews → Excel workbook + interactive HTML maps.
+**On the slide:** Filters → previews → Excel workbook + interactive HTML map + PDF summary.
 
-**Demonstrate:** Open “Exports.” Choose a date range, state or branch, and category. Adjust the score weights and thresholds, then prepare and download Excel and HTML separately. Individual booking details are optional in Excel.
+**Demonstrate:** Open “Exports.” Choose a date range, state, and category. Show the summary and forecast error. Prepare the workbook, the map, and the PDF summary. Use advanced state scoring if you want to demonstrate user-defined weights and thresholds.
 
-**Say:** “The Excel workbook contains filtered summaries, monthly and category analysis, state scores, recorded payment methods, the forecast, booking details, settings, and native charts. Weights are normalized to a 100-point score, and the selected thresholds color the state results. The HTML report contains one colored state map with optional size-scaled markers, and a payment-method composition chart.”
+**Say:** “The workbook starts with the filtered overview and provides the underlying analysis. The interactive map carries the same filters and revenue basis. The printable PDF brings the selected metrics, category chart, and outlook together.”
 
 ## Slide 5 — Interpretation and limitations
 
 **On the slide:** Observed vs estimated revenue; synthetic demographics; illustrative forecast and price scenario; geographic precision.
 
-**Say:** “The sample has payment records for only a subset of bookings, so recorded revenue is incomplete. Estimated revenue is a rate-based calculation, not proof of money received. Forecast intervals are indicative, the price elasticity is a user assumption, and added demographic fields are synthetic. The source has city and state names but no branch coordinates; map markers therefore use approximate state centers.”
+**Say:** “The sample has payment records for only a subset of bookings, so recorded revenue is incomplete. Estimated revenue is a rate-based calculation, not proof of money received. Forecast intervals are indicative, the price scenario uses a user-entered demand change, and added demographic fields are synthetic. The source has city and state names but no branch coordinates; map markers therefore use approximate state centers.”
 
 **Close:** “The project provides an inspectable path from source data to interactive analysis and downloadable reports, while labeling assumptions so the results are not mistaken for observed facts.”
 

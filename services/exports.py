@@ -3,7 +3,7 @@
 import pandas as pd
 import streamlit as st
 from models import query, DB_PATH
-from forecasting import prepare_monthly_series, forecast_monthly
+from forecasting import full_month_history, prepare_monthly_series, forecast_monthly
 
 
 def where_for_export(start_date, end_date, states, branches, categories, search):
@@ -22,8 +22,9 @@ def where_for_export(start_date, end_date, states, branches, categories, search)
         clauses.append("b.category IN (" + ",".join("?" for _ in categories) + ")")
         params.extend(categories)
     if search.strip():
-        clauses.append("(b.pickup_city LIKE ? OR b.pickup_branch LIKE ?)")
-        term = f"%{search.strip()}%"
+        clauses.append("(instr(lower(b.pickup_city), lower(?)) > 0 "
+                       "OR instr(lower(b.pickup_branch), lower(?)) > 0)")
+        term = search.strip()
         params.extend([term, term])
     return " WHERE " + " AND ".join(clauses), params
 
@@ -107,23 +108,7 @@ def analysis(filters, revenue_col, version):
         .groupby("payment_method", as_index=False)
         .agg(transactions=("booking_id", "size"), amount=("recorded_revenue", "sum"))
     )
-    # Only complete calendar months may contribute to forecasting.
-    start, end = filters[:2]
-    first = pd.Period(start, freq="M")
-    last = pd.Period(end, freq="M")
-    if start.day != 1:
-        first += 1
-    if end != last.end_time.date():
-        last -= 1
-    full_months = (
-        pd.period_range(first, last, freq="M").astype(str) if first <= last else []
-    )
-    forecast_history = (
-        monthly.set_index("month")
-        .reindex(full_months, fill_value=0)
-        .reset_index()
-        .rename(columns={"index": "month"})[["month", "revenue"]]
-    )
+    forecast_history = full_month_history(monthly[["month", "revenue"]], *filters[:2])
     return dict(
         forecast_history=forecast_history,
         monthly=monthly,
@@ -145,19 +130,42 @@ def prediction(monthly, method, horizon):
     return forecast_monthly(prepare_monthly_series(monthly), horizon, method)
 
 
-def workbook_tables(base, scores, forecast, settings, filters, version, include_detail):
+def report_metrics(base):
     total = base["bookings"]
-    summary = pd.DataFrame(
-        [
-            {
-                "bookings": total,
-                "paid_bookings": base["paid_bookings"],
-                "revenue": base["revenue"],
-                "average_revenue_per_booking": base["revenue"] / total if total else 0,
-                "paid_share_pct": 100 * base["paid_bookings"] / total if total else 0,
-            }
-        ]
-    )
+    return {
+        "bookings": total,
+        "paid_bookings": base["paid_bookings"],
+        "revenue": base["revenue"],
+        "average_revenue_per_booking": base["revenue"] / total if total else 0,
+        "paid_share_pct": 100 * base["paid_bookings"] / total if total else 0,
+    }
+
+
+def report_filters(filters, revenue_col):
+    start, end, states, branches, categories, search = filters
+    return {
+        "Pickup dates": f"{start} to {end}",
+        "Revenue basis": "Recorded payments" if revenue_col == "recorded_revenue" else "Estimated",
+        "Pickup states": ", ".join(states) or "All",
+        "Categories": ", ".join(categories) or "All",
+        "Pickup branches": ", ".join(f"{city} / {branch}" for city, branch in branches) or "All",
+        "City/branch search": search or "None",
+    }
+
+
+def category_findings(categories):
+    if categories.empty:
+        return []
+    volume = categories.sort_values(["bookings", "category"], ascending=[False, True]).iloc[0]
+    revenue = categories.sort_values(["revenue", "category"], ascending=[False, True]).iloc[0]
+    findings = [f"{volume.category} leads by volume with {volume.bookings:,} bookings ({volume.share_pct:.1f}%)."]
+    if revenue.revenue > 0:
+        findings.append(f"{revenue.category} leads by revenue with {revenue.revenue:,.2f} in source units.")
+    return findings
+
+
+def workbook_tables(base, scores, forecast, settings, filters, version, include_detail):
+    summary = pd.DataFrame([report_metrics(base)])
     history = base["forecast_history"][["month", "revenue"]].rename(
         columns={"revenue": "actual_revenue"}
     )
@@ -167,7 +175,7 @@ def workbook_tables(base, scores, forecast, settings, filters, version, include_
     tables = dict(
         summary=summary,
         monthly=base["monthly"],
-        categories=base["categories"],
+        categories=base["categories"].sort_values("bookings", ascending=False),
         states=scores,
         payments=base["payments"],
         forecast=forecast_sheet,

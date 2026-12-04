@@ -6,6 +6,24 @@ import pandas as pd
 from serializers import forecast as serialize_forecast
 
 
+def full_month_history(history, start, end):
+    """Exclude partial months at the bounds and fill missing full months with zero."""
+    first, last = pd.Period(start, freq="M"), pd.Period(end, freq="M")
+    if start.day != 1:
+        first += 1
+    if end != last.end_time.date():
+        last -= 1
+    months = pd.period_range(first, last, freq="M").astype(str) if first <= last else []
+    return history.set_index("month").reindex(
+        pd.Index(months, name="month"), fill_value=0,
+    ).reset_index()
+
+
+def available_methods(month_count):
+    methods = ["Linear trend", "Average growth"]
+    return ["Seasonal", *methods] if month_count >= 12 else methods
+
+
 def prepare_monthly_series(history):
     """Return a complete monthly revenue series, filling missing months."""
     series = (
@@ -13,15 +31,15 @@ def prepare_monthly_series(history):
         .revenue.astype(float)
         .asfreq("M")
     )
-    return series.interpolate(limit_direction="both")
+    return series.fillna(0)
 
 
 def forecast_monthly(series, horizon, method):
-    """Apply the dashboard's selected method and return forecast plus 95% band."""
+    """Return a monthly forecast and an indicative historical variation band."""
     if method == "Seasonal":
         prior_year = series.iloc[-24:-12].sum() if len(series) >= 24 else 0
         growth = series.tail(12).sum() / prior_year - 1 if prior_year else 0
-        seasonal_pattern = series.tail(12) if len(series) >= 12 else series
+        seasonal_pattern = series.tail(12) if len(series) >= 12 else series.tail(1)
         values = [
             float(seasonal_pattern.iloc[i % len(seasonal_pattern)])
             * (1 + growth) ** (i // 12 + 1)
@@ -38,7 +56,7 @@ def forecast_monthly(series, horizon, method):
     elif method == "Average growth":
         growth = (
             series.pct_change()
-            .replace([float("inf"), -float("inf")], pd.NA)
+            .replace([float("inf"), -float("inf")], np.nan)
             .dropna()
             .mean()
         )
@@ -53,3 +71,25 @@ def forecast_monthly(series, horizon, method):
     residual = series.diff().dropna()
     band = 1.96 * float(residual.std()) if len(residual) > 1 else 0
     return serialize_forecast(dates, values, band)
+
+
+def forecast_backtest(series, method):
+    """Measure absolute prediction error on the latest months held out of training."""
+    min_training = 12 if method == "Seasonal" or len(series) >= 15 else 6
+    months = min(12, len(series) - min_training)
+    if months < 3:
+        return None
+    historical = series.iloc[-months:]
+    predicted = forecast_monthly(series.iloc[:-months], months, method).forecast_revenue
+    return {
+        "mae": float(np.abs(historical.to_numpy() - predicted.to_numpy()).mean()),
+        "start": str(historical.index[0]),
+        "end": str(historical.index[-1]),
+    }
+
+
+def backtest_description(result):
+    if result is None:
+        return "Too few complete months for a historical error check."
+    return (f"Historical MAE ({result['start']} to {result['end']}) "
+            f"{result['mae']:,.2f} per month in source units.")

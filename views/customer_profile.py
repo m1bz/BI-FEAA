@@ -24,8 +24,9 @@ def render(_revenue_col):
         st.info("This demographic field is not present in the supplied dataset.")
         return
 
-    profile_source = "v_customer_profile p JOIN v_booking b USING(customer_id)" if has_demographics else "v_booking b"
-    field = f"p.{field_name}" if has_demographics else f"b.{field_name}"
+    generated = field_name in {"income_band", "education", "marital_status"}
+    profile_source = "v_customer_profile p JOIN v_booking b USING(customer_id)" if generated else "v_booking b"
+    field = f"p.{field_name}" if generated else f"b.{field_name}"
     sql = (f"SELECT {field} profile, b.category, COUNT(*) bookings, "
            f"ROUND(100.0*COUNT(*)/SUM(COUNT(*)) OVER(PARTITION BY {field}),2) row_pct "
            f"FROM {profile_source} GROUP BY {field}, b.category ORDER BY {field}, b.category")
@@ -37,11 +38,16 @@ def render(_revenue_col):
     if field_name == "income_band":
         order = {"<30k": 0, "30-60k": 1, "60-100k": 2, "100k+": 3}
         groups.sort(key=lambda value: order.get(value, 99))
+    if field_name == "age_band":
+        order = ["Under 18", "18-29", "30-39", "40-49", "50-59", "60+", "Unknown"]
+        groups = [band for band in order if band in groups]
     group_key, option_key, chart_key = f"profile_group_{field_name}", f"profile_options_{field_name}", f"profile_chart_{field_name}"
     st.session_state[option_key] = groups
     st.sidebar.markdown("**Select a group**")
     subgroup = st.sidebar.radio("Select a group", ["All"] + groups, key=group_key, label_visibility="collapsed")
     st.subheader(f"Customer profile: {dimension}")
+    if field_name == "age_band":
+        st.caption("Age is measured on the scheduled pickup date.")
     if subgroup != "All":
         st.subheader(f"Categories and models for {subgroup}")
         st.button("← All profile groups", on_click=clear_profile_group, args=(group_key,))
@@ -59,15 +65,25 @@ def render(_revenue_col):
         return
 
     totals = df.groupby("profile", as_index=False).bookings.sum()
-    totals["share_pct"] = (100 * totals.bookings / totals.bookings.sum()).round(2)
-    composition = df.pivot(index="profile", columns="category", values="bookings").fillna(0).reset_index()
-    fig = px.bar(composition, x="profile", y=[column for column in composition.columns if column != "profile"],
-                 barmode="stack", title=f"Bookings by {dimension} and car category",
-                 labels={"value": "Bookings", "profile": dimension})
-    fig.update_layout(yaxis={"title": "Number of bookings"}, legend={"title": "Car category", "orientation": "v", "yanchor": "middle", "y": 0.5, "xanchor": "left", "x": 1.02}, margin={"r": 150}, clickmode="event+select")
-    st.dataframe(df, use_container_width=True, hide_index=True)
+    composition = df.merge(totals.rename(columns={"bookings": "group_bookings"}), on="profile")
+    composition["share"] = composition.bookings / composition.group_bookings
+    fig = px.bar(
+        composition, x="profile", y="share", color="category", barmode="stack",
+        title=f"Category mix within each {dimension.lower()} group",
+        labels={"share": "Share within group", "profile": dimension, "category": "Car category",
+                "bookings": "Bookings", "group_bookings": "Bookings in group"},
+        category_orders={"profile": groups},
+        hover_data={"share": ":.1%", "bookings": ":,", "group_bookings": ":,"},
+    )
+    fig.update_yaxes(tickformat=".0%", range=[0, 1])
+    fig.update_layout(clickmode="event+select")
+    st.dataframe(
+        composition.drop(columns="share"), use_container_width=True, hide_index=True,
+        column_config={"row_pct": st.column_config.NumberColumn("Share within group", format="%.2f%%"),
+                       "group_bookings": "Bookings in group"},
+    )
     st.plotly_chart(fig, use_container_width=True, key=chart_key,
                     on_select=lambda: sync_profile_group(chart_key, group_key, option_key), selection_mode="points")
-    st.caption("Bar height is the actual booking total for the group; each colored segment is the actual count for that car category. Select a bar to inspect its models.")
+    st.caption("Each bar shows the category split within that group. Hover for counts or select a bar to see its models.")
     top_group = totals.sort_values("bookings", ascending=False).iloc[0]
     st.caption(f"Insight: {top_group.profile} has the most bookings ({int(top_group.bookings):,}).")
