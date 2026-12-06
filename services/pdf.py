@@ -16,7 +16,7 @@ BLUE = colors.HexColor("#2278a4")
 PALE = colors.HexColor("#edf4f8")
 
 
-def build_pdf_report(base, context, forecast, method, validation):
+def build_pdf_report(base, context, forecast, method, validation, confidence="95%"):
     output = BytesIO()
     document = SimpleDocTemplate(
         output, pagesize=A4, leftMargin=42, rightMargin=42, topMargin=36, bottomMargin=36,
@@ -86,7 +86,8 @@ def build_pdf_report(base, context, forecast, method, validation):
     else:
         first, last = forecast.month.iloc[0], forecast.month.iloc[-1]
         total = forecast.forecast_revenue.sum()
-        story.append(paragraph(f"{method} forecasts {total:,.2f} in total for {first} to {last}."))
+        band_note = f" (confidence band: {confidence})" if confidence != "No band" else " (no confidence band)"
+        story.append(paragraph(f"{method} forecasts {total:,.2f} in total for {first} to {last}{band_note}."))
         story.append(paragraph(validation, small))
         if (forecast.forecast_revenue < 0).any():
             story.append(paragraph("The model produced negative values in some months.", small))

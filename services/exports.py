@@ -2,8 +2,9 @@
 
 import pandas as pd
 import streamlit as st
-from models import query, DB_PATH
-from forecasting import full_month_history, prepare_monthly_series, forecast_monthly
+
+from forecasting import forecast_monthly, full_month_history, prepare_monthly_series
+from models import DB_PATH, REVENUE_BASES, query
 
 
 def where_for_export(start_date, end_date, states, branches, categories, search):
@@ -65,10 +66,11 @@ def data_version():
 def load_bookings(filters, version):
     """One filtered scan, cached independently of forecast/map/score settings."""
     where, params = where_for_export(*filters)
+    revenue_cols = ", ".join(f"b.{col}" for col in REVENUE_BASES)
     return query(
         "SELECT b.booking_id, b.pickup_date, b.month, b.pickup_state state, "
         "b.pickup_city city, b.pickup_branch branch, b.category, b.model, b.days, "
-        "b.recorded_revenue, b.est_revenue, pm.name payment_method "
+        f"{revenue_cols}, pm.name payment_method "
         "FROM v_booking b LEFT JOIN payments p ON p.booking_id=b.booking_id "
         "LEFT JOIN payment_methods pm ON pm.id=p.payment_method_id"
         + where
@@ -80,9 +82,9 @@ def load_bookings(filters, version):
 
 @st.cache_data(show_spinner=False, max_entries=16)
 def analysis(filters, revenue_col, version):
-    if revenue_col not in {"recorded_revenue", "est_revenue"}:
-        raise ValueError("Unknown revenue basis")
-    data = load_bookings(filters, version)
+    if revenue_col not in REVENUE_BASES:
+        raise ValueError(f"Unknown revenue basis: {revenue_col}")
+    data = load_bookings(filters, version).copy()
     data["revenue"] = data[revenue_col].fillna(0)
     data["paid"] = data.recorded_revenue.notna().astype(int)
 
@@ -122,12 +124,18 @@ def analysis(filters, revenue_col, version):
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
-def prediction(monthly, method, horizon):
+def prediction(monthly, method, horizon, confidence="95%", scale_with_horizon=True):
     if monthly.empty:
         return pd.DataFrame(
-            columns=["month", "forecast_revenue", "lower_95", "upper_95"]
+            columns=["month", "forecast_revenue", "lower_bound", "upper_bound"]
         )
-    return forecast_monthly(prepare_monthly_series(monthly), horizon, method)
+    return forecast_monthly(
+        prepare_monthly_series(monthly),
+        horizon,
+        method,
+        confidence=confidence,
+        scale_with_horizon=scale_with_horizon,
+    )
 
 
 def report_metrics(base):
@@ -143,9 +151,10 @@ def report_metrics(base):
 
 def report_filters(filters, revenue_col):
     start, end, states, branches, categories, search = filters
+    basis_label = REVENUE_BASES[revenue_col]["label"]
     return {
         "Pickup dates": f"{start} to {end}",
-        "Revenue basis": "Recorded payments" if revenue_col == "recorded_revenue" else "Estimated",
+        "Revenue basis": basis_label,
         "Pickup states": ", ".join(states) or "All",
         "Categories": ", ".join(categories) or "All",
         "Pickup branches": ", ".join(f"{city} / {branch}" for city, branch in branches) or "All",

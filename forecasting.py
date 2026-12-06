@@ -1,10 +1,15 @@
-"""Shared monthly revenue forecasting methods used by the dashboard and exports."""
-# more to do
+"""Shared monthly revenue forecasting methods and dynamic uncertainty bounds."""
 
 import numpy as np
 import pandas as pd
 
-from serializers import forecast as serialize_forecast
+CONFIDENCE_Z = {
+    "No band": 0.0,
+    "80%": 1.2816,
+    "90%": 1.6449,
+    "95%": 1.96,
+    "99%": 2.5758,
+}
 
 
 def full_month_history(history, start, end):
@@ -35,8 +40,16 @@ def prepare_monthly_series(history):
     return series.fillna(0)
 
 
-def forecast_monthly(series, horizon, method):
-    """Return a monthly forecast and an indicative historical variation band."""
+def forecast_monthly(
+    series,
+    horizon,
+    method,
+    confidence="95%",
+    scale_with_horizon=True,
+):
+    """Return monthly forecasts with configurable confidence bounds."""
+    if confidence not in CONFIDENCE_Z:
+        raise ValueError(f"Unknown confidence level: {confidence}")
     if method == "Seasonal":
         prior_year = series.iloc[-24:-12].sum() if len(series) >= 24 else 0
         growth = series.tail(12).sum() / prior_year - 1 if prior_year else 0
@@ -70,8 +83,18 @@ def forecast_monthly(series, horizon, method):
 
     dates = pd.period_range(series.index[-1] + 1, periods=horizon, freq="M").astype(str)
     residual = series.diff().dropna()
-    band = 1.96 * float(residual.std()) if len(residual) > 1 else 0
-    return serialize_forecast(dates, values, band)
+    base_std = float(residual.std()) if len(residual) > 1 else 0.0
+    z_score = CONFIDENCE_Z[confidence]
+    bands = [
+        z_score * base_std * (np.sqrt(step) if scale_with_horizon else 1.0)
+        for step in range(1, horizon + 1)
+    ]
+    return pd.DataFrame({
+        "month": dates,
+        "forecast_revenue": values,
+        "lower_bound": [value - band for value, band in zip(values, bands)],
+        "upper_bound": [value + band for value, band in zip(values, bands)],
+    })
 
 
 def forecast_backtest(series, method):
@@ -92,5 +115,7 @@ def forecast_backtest(series, method):
 def backtest_description(result):
     if result is None:
         return "Too few complete months for a historical error check."
-    return (f"Historical MAE ({result['start']} to {result['end']}) "
-            f"{result['mae']:,.2f} per month in source units.")
+    return (
+        f"Historical MAE ({result['start']} to {result['end']}) "
+        f"{result['mae']:,.2f} per month in source units."
+    )

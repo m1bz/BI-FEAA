@@ -16,18 +16,28 @@ NAMES = {
     "settings": "Settings",
     "detail": "Booking Detail",
 }
-LABELS = {
-    "paid_share_pct": "Bookings with payment (%)",
-    "share_pct": "Booking share (%)",
-    "revenue_share_pct": "Revenue share (%)",
-    "average_revenue_per_booking": "Revenue per all bookings",
-    "actual_revenue": "Historical revenue",
-    "lower_95": "Lower indicative bound",
-    "upper_95": "Upper indicative bound",
-}
 
 
-def build_excel_workbook(tables, score_low, score_high):
+def build_labels(confidence="95%"):
+    bound_suffix = f"({confidence})" if confidence != "No band" else "(none)"
+    return {
+        "paid_share_pct": "Bookings with payment (%)",
+        "share_pct": "Booking share (%)",
+        "revenue_share_pct": "Revenue share (%)",
+        "average_revenue_per_booking": "Revenue per all bookings",
+        "actual_revenue": "Historical revenue",
+        "lower_bound": f"Lower bound {bound_suffix}",
+        "upper_bound": f"Upper bound {bound_suffix}",
+        "recorded_revenue": "Recorded revenue",
+        "est_revenue": "Estimated (daily net)",
+        "est_gross_revenue": "Estimated (daily gross)",
+        "est_weekly_revenue": "Estimated (weekly + daily net)",
+        "est_total_with_insurance": "Estimated (daily net + insurance)",
+    }
+
+
+def build_excel_workbook(tables, score_low, score_high, confidence="95%"):
+    labels = build_labels(confidence)
     output = BytesIO()
     book = xlsxwriter.Workbook(
         output,
@@ -52,7 +62,7 @@ def build_excel_workbook(tables, score_low, score_high):
         sheet.hide_gridlines(0)
         sheet.set_row(0, 30)
         for col, name in enumerate(frame.columns):
-            label = LABELS.get(name, str(name).replace("_", " ").title())
+            label = labels.get(name, str(name).replace("_", " ").title())
             sheet.write(0, col, label, formats["header"])
             sheet.set_column(
                 col, col, 42 if key == "settings" else max(18, min(30, len(label) + 2))
@@ -123,10 +133,12 @@ def build_excel_workbook(tables, score_low, score_high):
             return
         obj = book.add_chart({"type": kind})
         for field in fields:
+            if field not in frame.columns:
+                continue
             col = frame.columns.get_loc(field)
             obj.add_series(
                 {
-                    "name": LABELS.get(field, field.replace("_", " ").title()),
+                    "name": labels.get(field, field.replace("_", " ").title()),
                     "categories": [NAMES[key], 1, 0, len(frame), 0],
                     "values": [NAMES[key], 1, col, len(frame), col],
                 }
@@ -146,12 +158,11 @@ def build_excel_workbook(tables, score_low, score_high):
 
     chart("monthly", ["revenue"], "line", "A1")
     chart("categories", ["bookings"], "column", "D4", sheets["summary"])
-    chart(
-        "forecast",
-        ["actual_revenue", "forecast_revenue", "lower_95", "upper_95"],
-        "line",
-        "A22",
-    )
+    forecast_fields = ["actual_revenue", "forecast_revenue"]
+    if confidence != "No band":
+        forecast_fields.extend(["lower_bound", "upper_bound"])
+    chart("forecast", forecast_fields, "line", "A22")
+
     states = tables["states"]
     if len(states) and "score" in states.columns:
         col = states.columns.get_loc("score")
