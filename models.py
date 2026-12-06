@@ -1,9 +1,6 @@
-"""Database models and query access for the SQLite-backed dashboard.
+"""Database models, revenue definitions, and query access for SQLite."""
 
-The source dataset is relational SQLite rather than an ORM-backed web service,
-so this module defines the analytical SQL views and the shared query interface.
-"""
-
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 
@@ -11,6 +8,34 @@ import pandas as pd
 import streamlit as st
 
 DB_PATH = Path(__file__).resolve().parent / "data" / "carrental.db"
+
+REVENUE_BASES = {
+    "recorded_revenue": {
+        "label": "Recorded payments",
+        "short_label": "Recorded",
+        "description": "Observed amounts from recorded payment transactions.",
+    },
+    "est_revenue": {
+        "label": "Estimated (daily net)",
+        "short_label": "Estimated (daily net)",
+        "description": "All bookings: daily rate × rental days × (1 − discount).",
+    },
+    "est_gross_revenue": {
+        "label": "Estimated (daily gross)",
+        "short_label": "Estimated (daily gross)",
+        "description": "All bookings: daily rate × rental days before discounts.",
+    },
+    "est_weekly_revenue": {
+        "label": "Estimated (weekly + daily net)",
+        "short_label": "Estimated (weekly+daily)",
+        "description": "All bookings: full weeks at weekly rate + remaining days at daily rate, net of discount.",
+    },
+    "est_total_with_insurance": {
+        "label": "Estimated (daily net + insurance)",
+        "short_label": "Estimated (+ insurance)",
+        "description": "All bookings: daily net estimate plus recorded insurance daily costs.",
+    },
+}
 
 BOOKING_VIEW = """
 CREATE VIEW v_booking AS
@@ -20,6 +45,11 @@ WITH booking_age AS (
            - CAST(strftime('%Y', cu.birth_date) AS INTEGER)
            - (strftime('%m-%d', b.pickup_date) < strftime('%m-%d', cu.birth_date)) age
     FROM bookings b JOIN customers cu ON cu.id=b.customer_id
+),
+booking_days AS (
+    SELECT b.*,
+           MAX(1, CAST(julianday(b.dropoff_date)-julianday(b.pickup_date)+0.999999 AS INTEGER)) days
+    FROM booking_age b
 )
 SELECT b.id booking_id, date(b.pickup_date) pickup_date,
        CAST(strftime('%Y', b.pickup_date) AS INTEGER) year,
@@ -38,17 +68,22 @@ SELECT b.id booking_id, date(b.pickup_date) pickup_date,
          WHEN b.age < 60 THEN '50-59'
          ELSE '60+' END age_band,
        mem.tier membership_tier,
-       MAX(1, CAST(julianday(b.dropoff_date)-julianday(b.pickup_date)+0.999999 AS INTEGER)) days,
+       b.days,
        p.amount recorded_revenue,
-       r.daily_rate * MAX(1, CAST(julianday(b.dropoff_date)-julianday(b.pickup_date)+0.999999 AS INTEGER)) * (1-d.percent/100.0) est_revenue
-FROM booking_age b JOIN vehicles v ON v.id=b.vehicle_id
+       r.daily_rate * b.days * (1 - d.percent / 100.0) est_revenue,
+       r.daily_rate * b.days est_gross_revenue,
+       ((b.days / 7) * r.weekly_rate + (b.days % 7) * r.daily_rate) * (1 - d.percent / 100.0) est_weekly_revenue,
+       r.daily_rate * b.days * (1 - d.percent / 100.0) + COALESCE(it.daily_cost, 0) * b.days est_total_with_insurance
+FROM booking_days b JOIN vehicles v ON v.id=b.vehicle_id
 JOIN models mo ON mo.id=v.model_id JOIN manufacturers mf ON mf.id=mo.manufacturer_id
 JOIN categories c ON c.id=mo.category_id
 JOIN rates r ON r.category_id=c.id JOIN discounts d ON d.id=b.discount_id
 JOIN memberships mem ON mem.id=b.membership_id
 JOIN locations lp ON lp.id=b.pickup_location_id
 JOIN locations ld ON ld.id=b.dropoff_location_id
-LEFT JOIN (SELECT booking_id, SUM(amount) amount FROM payments GROUP BY booking_id) p ON p.booking_id=b.id;
+LEFT JOIN (SELECT booking_id, SUM(amount) amount FROM payments GROUP BY booking_id) p ON p.booking_id=b.id
+LEFT JOIN insurances ins ON ins.booking_id=b.id
+LEFT JOIN insurance_types it ON it.id=ins.insurance_type_id;
 """
 COST_VIEW = """
 CREATE VIEW v_costs AS
@@ -66,7 +101,7 @@ def ensure_views():
         raise FileNotFoundError(
             f"Database missing: {DB_PATH}. Build it with: python build_db.py"
         )
-    with sqlite3.connect(DB_PATH) as con:
+    with closing(sqlite3.connect(DB_PATH)) as con:
         definitions = dict(con.execute(
             "SELECT name, sql FROM sqlite_master WHERE type='view' "
             "AND name IN ('v_booking', 'v_costs')"
@@ -77,22 +112,38 @@ def ensure_views():
             if definitions.get(name) != sql.strip().rstrip(";")
         }
         if stale:
-            con.execute("BEGIN IMMEDIATE")
-            for name, sql in stale.items():
-                con.execute(f"DROP VIEW IF EXISTS {name}")
-                con.execute(sql)
+            with con:
+                for name, sql in stale.items():
+                    con.execute(f"DROP VIEW IF EXISTS {name}")
+                    con.execute(sql)
 
 
 @st.cache_data(show_spinner=False)
 def query(sql, params=(), version=None):
     ensure_views()
-    with sqlite3.connect(DB_PATH) as con:
+    with closing(sqlite3.connect(DB_PATH)) as con:
         return pd.read_sql_query(sql, con, params=params)
 
 
 @st.cache_data(show_spinner=False)
 def years():
     return query("SELECT DISTINCT year FROM v_booking ORDER BY year")["year"].tolist()
+
+
+@st.cache_data(show_spinner=False)
+def categories():
+    return query("SELECT DISTINCT category FROM v_booking ORDER BY category")["category"].tolist()
+
+
+@st.cache_data(show_spinner=False)
+def booking_payment_coverage():
+    """Return (paid_bookings, total_bookings, coverage_pct) dynamically from SQLite."""
+    row = query(
+        "SELECT COUNT(recorded_revenue) paid, COUNT(*) total FROM v_booking"
+    ).iloc[0]
+    paid, total = int(row.paid), int(row.total)
+    pct = (100.0 * paid / total) if total else 0.0
+    return paid, total, pct
 
 
 def where_clause(filters):
