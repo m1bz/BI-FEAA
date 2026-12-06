@@ -1,12 +1,14 @@
-"""Build downloadable Excel reports and interactive HTML state maps."""
+"""Build interactive HTML state maps and choropleth figures."""
 
-from pathlib import Path
 from html import escape
+from pathlib import Path
 import re
 
+import plotly.express as px
 import plotly.graph_objects as go
 import plotly.io as pio
-import plotly.express as px
+
+TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "assets" / "map.html"
 
 STATE_CENTERS = {
     # Approximate state centers are used only to place proportional map markers.
@@ -110,7 +112,7 @@ def build_map_html(state_map, payment_mix, metric_label, states, context=None):
         border=0,
         float_format=lambda value: f"{value:,.1f}",
     )
-    template = (Path(__file__).parent / "templates/map.html").read_text()
+    template = TEMPLATE_PATH.read_text()
     replacements = dict(
         metric_label=escape(metric_label),
         filters="".join(

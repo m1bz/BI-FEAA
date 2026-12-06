@@ -2,9 +2,17 @@
 import plotly.express as px
 import streamlit as st
 
-from models import query
-from serializers import profitability as serialize_profitability
+from models import booking_payment_coverage, query
 from views.common import show, sidebar_list
+
+
+def compute_profitability(revenue, costs):
+    """Compare category revenue with recorded maintenance costs."""
+    result = revenue.merge(costs, on="category", how="left").fillna({"cost": 0})
+    result["profit"] = result.revenue - result.cost
+    result["margin_pct"] = (100 * result.profit / result.revenue).round(2).where(result.revenue.ne(0))
+    result["result_per_booking"] = result.profit / result.bookings
+    return result
 
 
 def render(revenue_col):
@@ -17,7 +25,7 @@ def render(revenue_col):
         params,
     )
     costs = query(f"SELECT category, SUM(cost) cost FROM v_costs{condition} GROUP BY category", params)
-    ranked = serialize_profitability(revenue, costs).sort_values("profit", ascending=False)
+    ranked = compute_profitability(revenue, costs).sort_values("profit", ascending=False)
     df = ranked.rename(columns={"cost": "Maintenance cost", "profit": "Revenue less maintenance",
                                 "result_per_booking": "Result per booking", "margin_pct": "Margin (%)"})
     fig = px.bar(df, x="category", y=["revenue", "Maintenance cost", "Revenue less maintenance"],
@@ -30,4 +38,8 @@ def render(revenue_col):
     show(df, "Profitability by category", fig, insight)
     st.caption("Result after recorded fleet maintenance. Other operating costs are outside this calculation.")
     if revenue_col == "recorded_revenue":
-        st.warning("Recorded amounts cover bookings with a payment record. Maintenance covers the whole fleet.")
+        _, _, pct = booking_payment_coverage()
+        st.warning(
+            f"Recorded amounts cover bookings with a payment record ({pct:.1f}% of all bookings). "
+            "Maintenance covers the whole fleet."
+        )
