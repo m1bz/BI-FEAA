@@ -1,165 +1,132 @@
 # Car Rental Decision Support
 
-A small Streamlit app for exploring the supplied 100k car-rental sample database. It uses Python, SQLite, pandas, NumPy, and Plotly, plus a Plotly click-event component for chart drill-down.
+A Streamlit Business Intelligence dashboard for exploring the supplied 100k car-rental sample database. It uses Python, SQLite, pandas, NumPy, and Plotly, plus `streamlit-plotly-events2` for chart drill-down, `XlsxWriter` for Excel exports, and `ReportLab` for printable PDF summaries.
 
 For a Romanian explanation of the data flow, dashboard pages, calculations, and generated demographics, see [EXPLICATII.md](EXPLICATII.md).
 
 ## Codebase guide
 
-This is a **Streamlit application**, not a Django or REST project. It has no HTTP endpoints, so `urls.py` is a page registry for the sidebar and `serializers.py` shapes pandas tables for display. The familiar names separate responsibilities without adding an unused web framework.
+The codebase uses a flat, modular Streamlit layout with no redundant wrapper layers:
 
-### How the app runs
+1. `app.py` configures the page, initializes SQLite analytical views via `models.ensure_views()`, renders the shared sidebar (`View` + dynamic `Revenue basis`), computes live payment coverage from the database, and dispatches the selected page from `views/`.
+2. `models.py` defines `REVENUE_BASES`, the analytical SQL views (`v_booking` and `v_costs`), and cached, parameterized SQLite query helpers.
+3. `forecasting.py` provides shared monthly-series preparation, forecast methods (`Seasonal`, `Linear trend`, `Average growth`), backtest MAE evaluation, and configurable confidence bounds (`CONFIDENCE_Z` + optional $\sqrt{h}$ horizon scaling).
+4. `views/` contains the six Streamlit page renderers (`rental_mix.py`, `profitability.py`, `customer_profile.py`, `revenue_forecast.py`, `price_impact.py`, and `exports.py`).
+5. `services/` holds pure data-processing and report-generation modules (`exports.py`, `maps.py`, `workbook.py`, `pdf.py`) with no Streamlit UI rendering.
+6. `assets/` contains static presentation resources (`sidebar.css` and `map.html`).
 
-1. `manage.py` starts Streamlit with the same Python interpreter used to run the launcher. It points Streamlit at this project's `app.py` and forwards extra command-line options.
-2. `app.py` sets the page layout, checks that the SQLite database is available, prepares the shared sidebar, and reads the selected page and revenue basis.
-3. `urls.py` maps the selected sidebar label to the matching function in `views/`.
-4. The page renderer requests data through `models.py`. That module creates the shared SQL analysis views and runs parameterized, cached SQL queries against SQLite.
-5. The page may pass query results through `serializers.py` to calculate the columns shown in its table. It then renders tables, charts, controls, and insights with Streamlit. The Exports frontend uses services to prepare downloadable Excel, HTML, and PDF reports.
-
-In short: **`manage.py` → `app.py` → `urls.py` → `views/` → `models.py` → SQLite**, with `serializers.py` shaping selected query results for display.
+In short: **`app.py` → `views/` → (`models.py`, `forecasting.py`, `services/`) → SQLite / `assets/`**.
 
 ### Files and folders
 
 | Path | Purpose |
 | --- | --- |
-| `manage.py` | Starts the Streamlit server. Run `python manage.py`; it also accepts `python manage.py runserver` and passes additional options to Streamlit. |
-| `app.py` | App entry point. Sets the page layout, handles missing-database errors, renders shared navigation and revenue-basis controls, then dispatches the selected page. |
-| `urls.py` | Associates each sidebar page name with its renderer. This is Streamlit navigation configuration, not a set of browser URL routes. |
-| `models.py` | SQLite data layer. Defines the database path and SQL for `v_booking` (booking, customer, vehicle, and revenue fields) and `v_costs` (maintenance costs by category and date); also provides cached query helpers and a filter-column whitelist. |
-| `db.py` | Compatibility layer that re-exports the data access names from `models.py` for older scripts or notebooks using `import db`. New app code imports from `models.py`. |
-| `serializers.py` | Turns raw pandas query results into profitability, forecast, and price-scenario tables. It contains calculations for profit/margin, forecast intervals, and scenario deltas. |
-| `forecasting.py` | Shared monthly-series preparation and forecast methods used by both the Revenue forecast page and the export workbook. |
-| `exporters.py` | Compatibility imports for the Excel writer in `services/workbook.py` and geographic rendering in `frontend/maps.py`. |
+| `app.py` | Streamlit entry point, shared navigation, live payment coverage calculation, and flexible revenue-basis selector. |
+| `models.py` | SQLite data layer. Defines `REVENUE_BASES`, `v_booking` (booking, customer, vehicle, and 5 revenue expressions), `v_costs`, cached queries, and `where_clause()`. |
+| `forecasting.py` | Monthly series preparation, `Seasonal` / `Linear trend` / `Average growth` models, backtest MAE, and dynamic confidence intervals (`No band`, `80%`, `90%`, `95%`, `99%`, optional $\sqrt{h}$ scaling). |
 | `views/__init__.py` | Marks `views` as a Python package. |
 | `views/common.py` | Shared Streamlit helpers for tables, captions, sidebar lists, and chart-selection callbacks used for drill-down. |
-| `views/rental_mix.py` | Shows booking counts and shares by category, supports year filtering, and drills from categories into models via chart or sidebar selection. |
-| `views/profitability.py` | Compares revenue, maintenance cost, profit, and margin by category and selected year. |
-| `views/customer_profile.py` | Groups bookings by age, membership, or generated demographics; lets users inspect a group’s categories and models. |
-| `views/revenue_forecast.py` | Builds the monthly history and forecast using the selected horizon and Seasonal, Linear trend, or Average growth method. |
-| `views/price_impact.py` | Applies the chosen price change and direct demand-change assumption to the 2025 revenue baseline. |
-| `views/exports.py` | Connects the page registry to `frontend/exports.py`. |
-| `build_db.py` | Converts the included PostgreSQL dump into SQLite, creates useful indexes, and checks expected row counts and date range. Rebuilding replaces the existing database. |
-| `generate_demographics.py` | Generates reproducible synthetic income, education, and marital-status data, creates the customer profile view, and validates the generated records. |
-| `PRESENTATION.md` | Short, ready-to-present project walkthrough and explanation of its analytical limits. |
-| `requirements.txt` | Pins the Python packages needed by the dashboard and data generator. |
-| `.gitignore` | Excludes the virtual environment, Python cache files, and local Streamlit secrets from Git. |
+| `views/rental_mix.py` | Booking counts and shares by category, year filter, and chart/sidebar drill-down into models. |
+| `views/profitability.py` | Compares selected revenue basis, recorded maintenance cost, profit, and margin by category and year. |
+| `views/customer_profile.py` | Groups bookings by age band, membership, or generated demographics; supports model-level drill-down. |
+| `views/revenue_forecast.py` | Monthly history and forecast with optional category filter, selectable horizon (1–24 months), forecast method, and dynamic confidence band. |
+| `views/price_impact.py` | Dynamic baseline year selector and category filter for simulating price and user-assumed demand changes. |
+| `views/exports.py` | Filtered report preview, summary, forecast with dynamic bounds, interactive map, state scoring, and Excel/HTML/PDF downloads. |
+| `services/__init__.py` | Marks `services` as a Python package. |
+| `services/exports.py` | Parameterized SQL filtering, cached aggregations for any revenue basis in `REVENUE_BASES`, relative state scoring, and workbook table preparation. |
+| `services/maps.py` | Builds US state choropleth maps (with optional proportional markers) and renders the standalone HTML map report from `assets/map.html`. |
+| `services/workbook.py` | Writes the multi-sheet Excel workbook with `XlsxWriter`, dynamic bound labels, native charts, and conditional formatting. |
+| `services/pdf.py` | Builds the printable A4 PDF summary with `ReportLab`. |
+| `assets/sidebar.css` | Custom sidebar styling loaded by `app.py`. |
+| `assets/map.html` | HTML template filled by `services/maps.py`. |
+| `build_db.py` | Converts the included PostgreSQL dump into SQLite, creates indexes, and verifies row counts and date range. |
+| `generate_demographics.py` | Generates reproducible synthetic income, education, and marital-status tables, creates `v_customer_profile`, and validates records. |
+| `tests/test_exports.py` | Reconciles export aggregates with source tables, tests all revenue bases, forecast boundaries, Excel XML/charts, and map HTML output. |
+| `tests/test_core.py` | Unit tests for dynamic forecast bounds, $\sqrt{h}$ horizon scaling, dynamic DB helpers, profitability, and price-scenario logic. |
 | `data/car-rental-sample-database-100k-v2-postgres.sql` | Source SQL dump used by `build_db.py` to recreate the original dataset in SQLite. |
 | `data/carrental.db` | Ready-to-use SQLite database, included so the app can start without rebuilding data. |
+| `requirements.txt` | Pins Python packages needed by the dashboard, exports, and data generator. |
 | `README.md` | Setup, architecture, run instructions, and project notes. |
 | `EXPLICATII.md` | Romanian-language explanation of the data, dashboard pages, calculations, and synthetic demographics. |
+| `PRESENTATION.md` | Short, ready-to-present project walkthrough and explanation of analytical limits. |
 
 ### Data flow and derived data
 
-The app reads the supplied SQLite database. `models.ensure_views()` creates the analytical `v_booking` and `v_costs` views when the app starts; these are SQL views over the source tables, not copied data. `v_booking` includes pickup and drop-off branch, city, and state. Queries from the page modules go through `models.query()` and are cached by Streamlit.
+The app reads `data/carrental.db`. `models.ensure_views()` creates or refreshes `v_booking` and `v_costs` when needed; these are SQL views over the source tables, not copied data.
 
-`generate_demographics.py` adds synthetic demographic tables and a `v_customer_profile` view. The generator is separate from normal app startup. Age band and membership analysis work with the supplied database; generated income, education, and marital-status dimensions appear after the generator has been run. These values are synthetic, not facts from the original rental dataset.
+`generate_demographics.py` adds synthetic demographic tables and `v_customer_profile`. Age band and membership work with the original database; income, education, and marital status appear once the generator has been run (already included in the checked-in database).
 
-Exports opens with the full dataset. The main filters are pickup dates, pickup states, and car categories. Branches and text search are under **Advanced location filters**. Branch choices follow the selected states. **Apply data filters** updates the report, and the applied selection appears above the tabs.
+Exports opens with the full dataset. Main filters are pickup dates, pickup states, and car categories; branches and text search live under **Advanced location filters**. **Apply data filters** updates all export tabs and clears stale download snapshots.
 
-**Summary** shows bookings, revenue, revenue per booking, payment coverage, and the leading categories. The Excel Summary sheet includes the same selection, measures, category findings, and an editable category chart. The workbook also contains Monthly, By Category, By State, Payment Methods, Forecast, Settings, and Charts. Individual booking details are optional.
-
-Revenue per booking uses all filtered bookings as the denominator. Payments and estimated amounts are grouped by booking pickup date. Missing recorded payments contribute zero to aggregates and stay blank in individual detail. The source does not specify a currency.
-
-Both forecast views exclude partial boundary months and fill missing full months with zero. Seasonal is available with at least 12 complete months. For sufficiently long series, the reported MAE is the average absolute monthly error on the latest months held out of training. Bounds reflect historical monthly variation.
-
-**Map and states** offers an interactive map with optional markers and advanced relative scoring for selections with at least two states. Low/Medium/High coloring in Excel applies when scoring is enabled. HTML includes the report filters and revenue basis, the map, the state table, and the recorded payment mix. Geographic outlines can require access to Plotly's map resources. Markers use approximate state centers.
-
-**Downloads** prepares Excel and the printable PDF summary. The PDF contains the selection, key metrics, category chart, findings, and forecast overview. The HTML has its own prepare button in **Map and states**. Prepare a new file after changing the settings it uses.
-
-### Why each export feature exists
-
-| Feature | Purpose and source |
-| --- | --- |
-| Descriptive Excel tables and charts | Homework 2 C2 asks for spreadsheet exports for descriptive analysis. Category mix and revenue relate to the rental topic in `requirement.png`. |
-| Forecast export | Homework 2 C2 asks for predictive analysis; `requirement.png` asks for future revenue estimates. Methods reuse the app's existing forecasts. |
-| Date/location/category/search filters | Homework 2 C3 asks for dynamic SQL and controls such as lists and textboxes. The exact controls are implementation choices. |
-| Geographic charts | Homework 2 C2 explicitly includes charts on maps. State aggregation and HTML are implementation choices suited to the available data. |
-| Weights, score thresholds, conditional formatting | Adopted from the example in `image.png`. The rental topic does not explicitly require a weighted ranking. Booking volume, revenue, and payment coverage are our chosen inputs, not prescribed business KPIs. |
-| Payment method pie | Adopted from the example in `image1.png`; not expressly required by the rental-topic brief. It describes recorded transactions only. |
-| Summary, Settings, and optional booking details | Added to explain and audit the exported numbers; these exact sheets were not requested. |
-| PDF summary | Printable overview for presentation and sharing. |
-| Presentation guide | Added for C4's source/data/presentation deliverable. |
-
-The reference application's exact methods, sheet names, API, and intermediate JSON are examples rather than wording in the supplied grading grid. This app uses Python forecasting and HTML maps; it does not claim to implement MapPoint or that reference application's local HTTP API/JSON pipeline. The export page does not currently export the existing profitability, customer-profile, or price-impact pages; the rental-topic brief requires those analyses in the app, and the grading grid does not specify an export for every page.
-
-### Frontend and service boundaries
-
-- `frontend/exports.py` owns export controls, tables, charts, and independent fragment refreshes.
-- `frontend/maps.py` builds geographic figures and fills `frontend/templates/map.html`.
-- `frontend/assets/sidebar.css` contains sidebar styling loaded by `app.py`.
-- `services/exports.py` owns parameterized filtering, cached data aggregation, scoring, and forecast preparation; it contains no rendering calls.
-- `services/workbook.py` writes the Excel workbook.
-- `services/pdf.py` builds the printable summary with ReportLab.
-- `views/exports.py` connects the page registry to the frontend. The other `views/` files remain Streamlit page renderers.
-- `exporters.py` preserves compatibility imports for the report builders.
-- `tests/test_exports.py` checks source-total reconciliation, forecast boundaries, score ranges, and Excel values/types/charts. Run `python -m unittest discover -s tests -v`.
-
+- **Summary** shows bookings, revenue, revenue per booking, payment coverage, and leading categories.
+- **Forecast** excludes partial boundary months and fills missing interior months with zero; users can choose the method, horizon, confidence band (`80%`, `90%`, `95%`, `99%`, or `No band`), and whether bounds scale with $\sqrt{h}$.
+- **Map and states** offers an interactive US state map with optional markers and relative scoring (`Low`/`Medium`/`High`) when at least two states are selected.
+- **Downloads** prepares the multi-sheet Excel workbook (`Summary`, `Monthly`, `By Category`, `By State`, `Payment Methods`, `Forecast`, `Settings`, `Charts`, and optional `Booking Detail`) and printable PDF summary. HTML map downloads are prepared in **Map and states**.
 
 ## Run locally
 
-Run these commands from this project directory. On Linux:
+Run these commands from this project directory on **Linux / macOS**:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python manage.py
+streamlit run app.py
 ```
 
-You can also pass Streamlit options through the launcher, for example `python manage.py --server.port 8502`.
+On **Windows (PowerShell)**:
 
-The checked-in `data/carrental.db` is ready to use. If you need to rebuild it from the SQL source, run:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+To run without activating the virtual environment on macOS/Linux: `./.venv/bin/streamlit run app.py`. You can pass any Streamlit flag, for example `streamlit run app.py --server.port 8502`.
+
+Run all unit tests:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+If you need to rebuild `data/carrental.db` from the SQL source, run:
 
 ```bash
 python build_db.py
 python generate_demographics.py
 ```
 
-**Rebuilding the database replaces `data/carrental.db`.** Run the demographics generator again afterward; it recreates the generated customer data. Both scripts resolve their paths relative to their own location and can be called by absolute script path from another working directory.
-
-If `python` is not available on your system, activate `.venv` first or use `python3` for the scripts. To start without activating the environment, run `./.venv/bin/python manage.py`.
+**Rebuilding the database replaces `data/carrental.db`.** Run `generate_demographics.py` afterward to recreate the synthetic customer profile tables.
 
 ## Dashboard pages
 
-1. **Rental mix** — booking counts and category shares; filter by year and drill into models.
-2. **Profitability** — categories ranked by revenue less recorded maintenance, with margin and result per booking.
+1. **Rental mix** — booking counts and category shares; filter by year and drill into models via chart or sidebar.
+2. **Profitability** — categories ranked by selected revenue less recorded fleet maintenance, with margin and result per booking.
 3. **Customer profile** — category shares within each age-at-pickup, membership, or synthetic demographic group.
-4. **Revenue forecast** — historical monthly revenue plus a selectable forecast horizon and method.
-5. **Price impact** — scenario comparison for price changes and a user-selected demand change.
-6. **Exports** — filtered summary, forecast with historical error, interactive geography, and Excel, HTML, and PDF downloads.
+4. **Revenue forecast** — historical monthly revenue plus configurable horizon, optional category filter, forecast method, and dynamic confidence bounds.
+5. **Price impact** — scenario comparison for price and user-selected demand changes against any chosen baseline year (or all years).
+6. **Exports** — filtered summary, forecast with historical MAE and dynamic confidence bounds, interactive geography, and Excel, HTML, and PDF downloads.
 
-The Revenue basis selector applies across views:
+### Flexible revenue bases
 
-- **Recorded payments** sums amounts in `payments`. In this sample, only about 35% of bookings have a payment record, so it represents observed payments for that subset.
-- **Estimated** calculates every booking from `rates.daily_rate × rental days × (1 − booking discount)`. It covers bookings without a payment too, but it is a rate-based estimate, not evidence of money received.
+The **Revenue basis** selector in the sidebar applies across all revenue-aware views and exports:
 
-The result after maintenance subtracts recorded fleet maintenance from the selected revenue basis. Recorded payments covers the subset of bookings with a payment record. Other operating costs are outside the calculation. The price-impact demand change is entered directly by the user; it is an assumption, not a value learned from the data.
+- **Recorded payments (`recorded_revenue`)** — sums amounts in `payments` (covers only bookings with a payment record; the live coverage percentage is computed from the database).
+- **Estimated (daily net) (`est_revenue`)** — `rates.daily_rate × rental days × (1 − discount)` across all bookings.
+- **Estimated (daily gross) (`est_gross_revenue`)** — `rates.daily_rate × rental days` before discounts across all bookings.
+- **Estimated (weekly + daily net) (`est_weekly_revenue`)** — `((days ÷ 7) × rates.weekly_rate + (days mod 7) × rates.daily_rate) × (1 − discount)` across all bookings.
+- **Estimated (daily net + insurance) (`est_total_with_insurance`)** — daily net estimate plus `insurance_types.daily_cost × rental days` for bookings with recorded insurance.
+
+All estimated bases are rate-based calculations rather than proof of collected cash, and the dataset does not specify a currency.
 
 ## Generated customer demographics
 
-The original sample does not contain customer income, education, or marital status. The generator adds those fields to separate tables and does not alter original customers, bookings, vehicles, payments, or other source tables.
-
-**These demographic values were generated for this project and are not present in the original car-rental dataset.** The Customer Profile selectors mark those fields as **GENERATED**.
+The original sample does not contain customer income, education, or marital status. `generate_demographics.py` adds those fields to separate tables without altering original source tables, and marks them as **GENERATED** in Customer Profile.
 
 Generation is reproducible with NumPy seed 42 and sorted customer IDs:
 
-- Income is nominal USD, clipped to $20,000–$250,000. The age curve is `24,000 + 950 × age at 2025-12-31`, multiplied by membership factors: standard 1.00, silver 1.05, gold 1.10, platinum 1.15. Mean-adjusted lognormal noise uses sigma 0.35. Rental categories and daily rates do not determine income.
-- Education is sampled by income percentile (<33rd, 33rd–75th, >75th) and age (≤35, >35). In High school/Bachelor/Master/Doctorate order: low income young [0.50, 0.39, 0.10, 0.01], low older [0.48, 0.35, 0.15, 0.02], middle young [0.30, 0.52, 0.16, 0.02], middle older [0.34, 0.45, 0.19, 0.02], high young [0.15, 0.50, 0.30, 0.05], high older [0.20, 0.43, 0.31, 0.06].
-- Marital status is sampled by age band. In Single/Married/Divorced/Widowed order: 18–29 [0.72, 0.20, 0.07, 0.01], 30–39 [0.35, 0.52, 0.10, 0.03], 40–49 [0.22, 0.62, 0.12, 0.04], 50–59 [0.20, 0.58, 0.16, 0.06], 60+ [0.18, 0.52, 0.20, 0.10].
-
-The generator can be rerun safely; it replaces only rows in `customer_demographics` and validates row counts, nulls, income bands, foreign keys, and the profile view.
-
-## Upload the project to GitHub
-
-From this directory, initialize Git and commit the project files:
-
-```bash
-git init
-git add .gitignore README.md EXPLICATII.md PRESENTATION.md manage.py app.py db.py models.py serializers.py forecasting.py exporters.py urls.py build_db.py generate_demographics.py requirements.txt views frontend services tests data
-git commit -m "Add car rental decision support app"
-git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/YOUR-REPOSITORY.git
-git push -u origin main
-```
-
-Create an empty repository on GitHub first, then replace the example remote URL with its URL. Do not upload `.venv/`, Python cache files, or personal credentials. `.gitignore` excludes the environment, caches, and local Streamlit secrets. Keep both the SQL source and `carrental.db` in the repository: the database makes the app ready immediately, while the SQL source lets someone rebuild it.
+- Income is nominal USD, clipped to $20,000–$250,000: `(24,000 + 950 × age at 2025-12-31) × membership multiplier × mean-adjusted lognormal noise (sigma 0.35)`.
+- Education is sampled by income percentile (<33rd, 33rd–75th, >75th) and age (≤35, >35).
+- Marital status is sampled by age band.
