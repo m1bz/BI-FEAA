@@ -33,6 +33,29 @@ def render(revenue_col):
     method = sidebar_list("Forecast method", available_methods(len(hist)))
     series = prepare_monthly_series(hist)
     result = forecast_monthly(series, horizon, method)
+    bounds_mode = st.sidebar.radio(
+        "Forecast bounds", ["Historical variation", "Custom margins"],
+        help="Custom margins set the percentage below and above each monthly forecast.",
+    )
+    if bounds_mode == "Custom margins":
+        lower_margin = st.sidebar.number_input(
+            "Below forecast (%)", min_value=0.0,
+            value=10.0, step=1.0, key="forecast_lower_margin_pct",
+            help="Percentage of each month's forecast magnitude to subtract. Enter 10 for 10%.",
+        )
+        upper_margin = st.sidebar.number_input(
+            "Above forecast (%)", min_value=0.0,
+            value=10.0, step=1.0, key="forecast_upper_margin_pct",
+            help="Percentage of each month's forecast magnitude to add. Enter 10 for 10%.",
+        )
+        result = result.rename(columns={"lower_95": "lower_bound", "upper_95": "upper_bound"})
+        result["lower_bound"] = result.forecast_revenue - result.forecast_revenue.abs() * lower_margin / 100
+        result["upper_bound"] = result.forecast_revenue + result.forecast_revenue.abs() * upper_margin / 100
+        lower_column, upper_column = "lower_bound", "upper_bound"
+        band_label = "Custom bounds"
+    else:
+        lower_column, upper_column = "lower_95", "upper_95"
+        band_label = "Indicative variation band"
     chart = pd.concat(
         [
             hist.assign(type="History").rename(columns={"revenue": "value"})[
@@ -48,7 +71,7 @@ def render(revenue_col):
     )
     fig.add_scatter(
         x=result.month,
-        y=result.upper_95,
+        y=result[upper_column],
         mode="lines",
         line={"width": 0},
         showlegend=False,
@@ -56,12 +79,12 @@ def render(revenue_col):
     )
     fig.add_scatter(
         x=result.month,
-        y=result.lower_95,
+        y=result[lower_column],
         mode="lines",
         line={"width": 0},
         fill="tonexty",
         fillcolor="rgba(99,110,250,0.16)",
-        name="Indicative variation band",
+        name=band_label,
     )
     direction = (
         "above" if result.forecast_revenue.mean() >= series.iloc[-1] else "below"
@@ -73,6 +96,8 @@ def render(revenue_col):
         f"Average forecast revenue is {direction} the latest historical month.",
     )
     st.caption(backtest_description(forecast_backtest(series, method)))
+    if bounds_mode == "Custom margins":
+        st.caption("Custom bounds apply your percentages to each month's forecast magnitude; they do not represent a 95% prediction interval.")
     st.caption("The forecast uses complete calendar months. Missing months inside that range count as zero.")
     if (result.forecast_revenue < 0).any():
         st.warning("The selected model produced negative revenue in some months.")
