@@ -1,21 +1,25 @@
 """Business reconciliation and Excel semantic regression checks."""
 
-import unittest
+from contextlib import closing
 from datetime import date
 from io import BytesIO
-from zipfile import ZipFile
-from xml.etree import ElementTree as ET
 import sqlite3
+import unittest
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
 import pandas as pd
+
+from models import DB_PATH, REVENUE_BASES, ensure_views
 from services.exports import (
     analysis,
     data_version,
-    workbook_tables,
     prediction,
     score_states,
+    workbook_tables,
 )
+from services.maps import build_map_html, make_state_map
 from services.workbook import build_excel_workbook
-from models import DB_PATH, ensure_views
 
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 FILTERS = (date(2021, 1, 1), date(2025, 12, 31), (), (), (), "")
@@ -27,7 +31,7 @@ class ExportBusinessTests(unittest.TestCase):
         ensure_views()
 
     def test_reconciles_source_payments_and_counts(self):
-        with sqlite3.connect(DB_PATH) as con:
+        with closing(sqlite3.connect(DB_PATH)) as con:
             count = con.execute("SELECT COUNT(*) FROM bookings").fetchone()[0]
             paid, total = con.execute(
                 "SELECT COUNT(*),SUM(amount) FROM payments"
@@ -50,6 +54,17 @@ class ExportBusinessTests(unittest.TestCase):
             )
         self.assertAlmostEqual(b["payments"].amount.sum(), total, places=5)
 
+    def test_all_flexible_revenue_bases_work(self):
+        version = data_version()
+        totals = {
+            basis: analysis(FILTERS, basis, version)["revenue"]
+            for basis in REVENUE_BASES
+        }
+        self.assertGreater(totals["est_gross_revenue"], totals["est_revenue"])
+        self.assertGreater(totals["est_total_with_insurance"], totals["est_revenue"])
+        self.assertGreater(totals["est_weekly_revenue"], 0)
+        self.assertGreater(totals["recorded_revenue"], 0)
+
     def test_basis_and_forecast_boundaries(self):
         b = analysis(FILTERS, "est_revenue", data_version())
         self.assertEqual(len(b["forecast_history"]), 60)
@@ -57,9 +72,10 @@ class ExportBusinessTests(unittest.TestCase):
         b = analysis(partial, "est_revenue", data_version())
         self.assertEqual(b["forecast_history"].month.tolist(), ["2025-02"])
         for method in ["Seasonal", "Linear trend", "Average growth"]:
-            f = prediction(b["forecast_history"], method, 3)
+            f = prediction(b["forecast_history"], method, 3, confidence="90%", scale_with_horizon=True)
             self.assertEqual(f.month.iloc[0], "2025-03")
             self.assertEqual(len(f), 3)
+            self.assertEqual(list(f.columns), ["month", "forecast_revenue", "lower_bound", "upper_bound"])
         empty = analysis(
             (*FILTERS[:-1], "no-such-city-123"), "recorded_revenue", data_version()
         )
@@ -69,7 +85,7 @@ class ExportBusinessTests(unittest.TestCase):
         b = analysis(FILTERS, "recorded_revenue", data_version())
         scores, _, _ = score_states(b["states"], 40, 40, 20, 40, 70)
         self.assertTrue(scores.score.between(0, 100).all())
-        f = prediction(b["forecast_history"], "Seasonal", 12)
+        f = prediction(b["forecast_history"], "Seasonal", 12, confidence="90%")
         tables = workbook_tables(
             b,
             scores,
@@ -79,7 +95,7 @@ class ExportBusinessTests(unittest.TestCase):
             data_version(),
             False,
         )
-        raw = build_excel_workbook(tables, 40, 70)
+        raw = build_excel_workbook(tables, 40, 70, confidence="90%")
         with ZipFile(BytesIO(raw)) as z:
             workbook = z.read("xl/workbook.xml").decode()
             self.assertNotIn("Booking Detail", workbook)
@@ -128,7 +144,7 @@ class ExportBusinessTests(unittest.TestCase):
         selected = (date(2025, 1, 1), date(2025, 1, 31), ("AZ",), (), (), "")
         b = analysis(selected, "est_revenue", data_version())
         scores, *_ = score_states(b["states"], 40, 40, 20, 40, 70)
-        forecast = prediction(b["forecast_history"], "Linear trend", 2)
+        forecast = prediction(b["forecast_history"], "Linear trend", 2, confidence="No band")
         tables = workbook_tables(
             b,
             scores,
@@ -138,7 +154,7 @@ class ExportBusinessTests(unittest.TestCase):
             data_version(),
             True,
         )
-        with ZipFile(BytesIO(build_excel_workbook(tables, 40, 70))) as z:
+        with ZipFile(BytesIO(build_excel_workbook(tables, 40, 70, confidence="No band"))) as z:
             detail = ET.fromstring(z.read("xl/worksheets/sheet8.xml"))
             rows = detail.findall(".//s:sheetData/s:row", NS)[1:]
             self.assertEqual(len(rows), b["bookings"])
@@ -167,9 +183,7 @@ class ExportBusinessTests(unittest.TestCase):
                 detail.find(f'.//s:c[@r="{estimated_col}{cell_row}"]/s:v', NS)
             )
 
-
     def test_single_map_and_optional_markers(self):
-        from frontend.maps import make_state_map, build_map_html
         states = pd.DataFrame({"state": ["AZ", "CA"], "bookings": [10, 20], "revenue": [100., 300.]})
         payments = pd.DataFrame({"payment_method": ["Credit card"], "transactions": [2], "amount": [100.]})
         for enabled in [False, True]:
