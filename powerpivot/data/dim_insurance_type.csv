@@ -1,0 +1,5 @@
+insurance_type_id,insurance_name,daily_cost
+1,Basic,0.0
+2,Collision Damage Waiver,19.99
+3,Theft Protection,9.99
+4,Full Cover,34.99

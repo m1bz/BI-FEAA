@@ -1,0 +1,5 @@
+discount_id,discount_code,discount_percent
+1,NONE,0
+2,SPRING10,10
+3,WEEKLY15,15
+4,LOYAL20,20

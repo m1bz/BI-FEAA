@@ -1,0 +1,13 @@
+location_id,state,city,branch_name
+1,AZ,Phoenix,Downtown Branch
+2,IL,Chicago,Airport Branch
+3,TX,Dallas,Union Station Branch
+4,MA,Boston,Harbor Branch
+5,NY,New York,University Branch
+6,TX,Austin,Uptown Branch
+7,CA,San Diego,Westside Branch
+8,NC,Charlotte,Eastside Branch
+9,IL,Chicago,Northgate Branch
+10,GA,Atlanta,Southpoint Branch
+11,CA,San Diego,Convention Center Branch
+12,CA,San Francisco,Lakeside Branch
